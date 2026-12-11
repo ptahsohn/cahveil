@@ -181,10 +181,13 @@ struct SecurityPolicyEngine {
         case .unlocked:
             if let other = state.curtainApp, other != id { collapseCurtain(&out) }
         case .authenticating:
+            // Each re-hide makes macOS activate another app again; restart the settle window.
+            if state.curtainApp == id { state.curtainShownAt = now }
             out.append(.hideApp(ref))
             out.append(.record(.init(.lockReasserted, id)))
         case .locked:
             if state.curtainApp == id {
+                state.curtainShownAt = now
                 out.append(.hideApp(ref))
                 out.append(.record(.init(.lockReasserted, id)))
             } else {

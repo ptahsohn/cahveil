@@ -39,7 +39,9 @@ Conventions:
 **Requirements**
 
 - F-01.1 When the engine locks an app that the user is trying to use, `AppController` MUST hide the app (`NSRunningApplication.hide()`) in the same run-loop turn as the activation event is handled.
-- F-01.2 `PrivacyShieldService` MUST show a **curtain**: one borderless `NSPanel` per display at `.screenSaver` level, `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]`, styled by the app's privacy appearance (Minimal = dimmed, Balanced = blur, Maximum = opaque).
+- F-01.2 `PrivacyShieldService` MUST show **one lock card** owned by CahVaultLock at `.screenSaver + 1`, on all Spaces. Behind it, the privacy mode chooses: Minimal = card only, Balanced = dimmed backdrop on every display, Maximum = opaque cover on every display. Because the locked app is hidden, the backdrop is visual only; if the app cannot be hidden within 1.2 s the runtime MUST escalate to the opaque cover (fail closed). *(Revised after the first hands-on test: the full-screen blur plus a separate system dialog felt heavy and caused a blink when swiping Spaces.)*
+- F-01.2a App unlocks MUST use **embedded Touch ID** (`LAAuthenticationView` inside the lock card, policy `.deviceOwnerAuthenticationWithBiometrics`). "Use Password", Touch ID lockout and Macs without Touch ID fall back to the system `.deviceOwnerAuthentication` dialog. The card MUST NOT take focus while a system dialog is showing.
+- F-01.2b Escape MUST NOT dismiss the card. Only "Not Now", switching to another app, the emergency key or the 60 s timeout collapse it, and none of them unlocks.
 - F-01.3 CahVaultLock MUST activate itself and make the lock card the key window, so keyboard input goes to CahVaultLock, not the protected app.
 - F-01.4 If the protected app re-activates while locked (Dock click, Cmd+Tab, `open -a`, notification click), the engine MUST re-issue hide and keep the curtain. Repeat activations MUST NOT stack windows.
 - F-01.5 New windows created by a locked app (Cmd+N, File > New) MUST NOT become visible, because the app stays hidden until unlock.

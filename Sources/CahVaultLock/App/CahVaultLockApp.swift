@@ -117,17 +117,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func hideSelectedAppsAndQuit() {
-        let failedToHide = store.hideSelectedRunningApplications()
-        guard failedToHide.isEmpty else {
-            let failure = NSAlert()
-            failure.alertStyle = .critical
-            failure.messageText = "Some selected apps could not be hidden"
-            failure.informativeText = "CahVaultLock will remain running to avoid leaving selected apps exposed. Check these apps and try again: \(failedToHide.joined(separator: ", "))."
-            failure.addButton(withTitle: "OK")
-            failure.runModal()
-            return
+        store.hideSelectedRunningApplications { [weak self] failedToHide in
+            guard failedToHide.isEmpty else {
+                let failure = NSAlert()
+                failure.alertStyle = .critical
+                failure.messageText = "Some selected apps could not be hidden"
+                failure.informativeText = "CahVaultLock will remain running to avoid leaving selected apps exposed. Check these apps and try again: \(failedToHide.joined(separator: ", "))."
+                failure.addButton(withTitle: "OK")
+                failure.runModal()
+                return
+            }
+            self?.quitAuthorised = true
+            NSApp.terminate(nil)
         }
-        quitAuthorised = true
-        NSApp.terminate(nil)
     }
 }

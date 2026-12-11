@@ -48,9 +48,9 @@ enum PrivacyMode: String, Codable, CaseIterable, Identifiable {
     }
     var subtitle: String {
         switch self {
-        case .minimal: "Dim the screen while locked"
-        case .balanced: "Blur the screen while locked"
-        case .maximum: "Cover the screen completely while locked"
+        case .minimal: "Lock card only"
+        case .balanced: "Lock card over a dimmed screen"
+        case .maximum: "Lock card over an opaque cover on every display"
         }
     }
 }

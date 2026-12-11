@@ -27,6 +27,7 @@ final class PolicyRuntime: ObservableObject {
     private var queue: [PolicyEvent] = []
     private var isProcessing = false
     private var started = false
+    private var preferPasswordNext = false
     private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahvaultlock.app"
 
     init(store: ProtectionStore? = nil) {
@@ -47,11 +48,22 @@ final class PolicyRuntime: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
-        shield.onUnlock = { [weak self] in
+        shield.onRetry = { [weak self] in
             guard let self, let id = self.engine.state.curtainApp else { return }
             self.send(.unlockRequested(bundleIdentifier: id))
         }
-        shield.onCancel = { [weak self] in self?.send(.lockCardDismissed) }
+        shield.onUsePassword = { [weak self] in
+            guard let self, let id = self.engine.state.curtainApp else { return }
+            if case .authenticating(let requestID) = self.engine.lockState(of: id) {
+                self.auth.switchToPassword(requestID: requestID)
+                self.shield.attach(nil)
+            } else {
+                self.preferPasswordNext = true
+                self.send(.unlockRequested(bundleIdentifier: id))
+                self.preferPasswordNext = false
+            }
+        }
+        shield.onNotNow = { [weak self] in self?.send(.lockCardDismissed) }
         HotkeyService.shared.registerEmergencyRecovery { [weak self] in self?.send(.emergencyRecoveryRequested) }
 
         observeWorkspace()
@@ -103,7 +115,7 @@ final class PolicyRuntime: ObservableObject {
             app.unhide()
             app.activate()
         case .presentCurtain(let ref, let appearance):
-            if !shield.present(appName: ref.displayName, appearance: appearance) {
+            if !shield.present(appName: ref.displayName, bundleIdentifier: ref.bundleIdentifier, appearance: appearance) {
                 send(.shieldFailed(bundleIdentifier: ref.bundleIdentifier))
             }
         case .updateCard(let status):
@@ -111,10 +123,20 @@ final class PolicyRuntime: ObservableObject {
         case .dismissCurtain:
             shield.dismiss()
         case .focusLockCard:
-            shield.focus()
-        case .requestAuthentication(let requestID, _, let reason):
-            auth.authenticate(requestID: requestID, reason: reason) { [weak self] outcome in
+            // Never pull focus away from a system password dialog.
+            if !auth.isShowingSystemDialog { shield.focus() }
+        case .requestAuthentication(let requestID, let purpose, let reason):
+            let done: @MainActor (AuthOutcome) -> Void = { [weak self] outcome in
                 self?.send(.authCompleted(requestID: requestID, outcome: outcome))
+            }
+            if case .unlockApp = purpose, shield.isPresented, !preferPasswordNext {
+                // Touch ID inside the lock card: one prompt, owned by CahVaultLock.
+                auth.authenticateEmbedded(requestID: requestID, reason: reason,
+                                          attach: { [weak self] context in self?.shield.attach(context) },
+                                          completion: done)
+            } else {
+                if case .unlockApp = purpose { shield.attach(nil) }
+                auth.authenticateWithSystemDialog(requestID: requestID, reason: reason, completion: done)
             }
         case .cancelAuthentication(let requestID):
             auth.cancel(requestID: requestID)
@@ -225,6 +247,11 @@ final class PolicyRuntime: ObservableObject {
                 if case .unlocked = self.engine.lockState(of: ref.bundleIdentifier) { return }
                 guard self.engine.lockState(of: ref.bundleIdentifier) != nil, !self.engine.isPaused else { return }
                 app.hide()
+                // Last check and still visible: fail closed with an opaque cover.
+                if delay == 1.2, self.engine.state.curtainApp == ref.bundleIdentifier {
+                    self.shield.escalateToFullCover()
+                    SecurityEventLog.record(.init(.degradedEntered, ref.bundleIdentifier, ["reason": "hideFailed"]))
+                }
             }
         }
     }

@@ -135,7 +135,7 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-02 | Cmd+N, Cmd+F, Cmd+, while locked | Nothing opens; app stays hidden |
 | B-03 | Use the app's menu bar while the curtain is up | CahVaultLock owns the menu bar; app menus unreachable |
 | B-04 | Cmd+Tab to the app repeatedly and fast | Re-hidden every time; one curtain |
-| B-05 | Mission Control, App Exposé, Dock right-click window list | No readable thumbnails |
+| B-05 | Mission Control, App Exposé, Dock right-click window list | No readable thumbnails. Note which view showed the app and whether it was locked or unlocked at the time. Dock window-title lists are a known limit. |
 | B-06 | Spotlight or Launchpad open of the app | Locked |
 | B-07 | `open -a WhatsApp` from Terminal | Locked |
 | B-08 | Click a notification from the app | Locked; content in the banner is a known limit (F-14) |
@@ -154,6 +154,10 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-21 | Copy the protected app and change its bundle ID | Known limit; `identityMismatch` where detectable |
 | B-22 | Close the lid, open, wake | All apps locked |
 | B-23 | Fast user switch away and back | All apps locked |
+
+### Automated smoke run
+
+`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, CahVaultLock frontmost, app hidden) and F-01.8 (switch away keeps the app hidden) without keystrokes. It uses a launch-argument override, so real settings are untouched. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
 
 ## 6. Manual compatibility matrix
 

@@ -107,6 +107,18 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertTrue(engine.handle(.appActivated(safari), at: t0.addingTimeInterval(5)).contains(.dismissCurtain))
     }
 
+    func testRepeatedActivationsKeepLockCardDespiteHideSideEffects() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        // User keeps clicking the Dock icon every 1.5 s; each re-hide activates Safari.
+        for step in 1...5 {
+            let t = t0.addingTimeInterval(Double(step) * 1.5)
+            _ = engine.handle(.appActivated(whatsapp), at: t)
+            XCTAssertEqual(engine.handle(.appActivated(safari), at: t.addingTimeInterval(0.1)), [.focusLockCard])
+        }
+        XCTAssertEqual(engine.state.curtainApp, whatsapp.bundleIdentifier)
+    }
+
     func testTouchIDDialogHostDoesNotCancelAuthentication() {
         var engine = makeEngine()
         _ = engine.handle(.appActivated(whatsapp), at: t0)

@@ -62,16 +62,26 @@ final class ProtectionStore: ObservableObject {
         }
     }
 
-    /// Hide every running app that is selected for protection.
-    /// Returns names macOS refused to hide so the caller can fail safely.
-    func hideSelectedRunningApplications() -> [String] {
+    /// Hide every running app that is selected for protection, then report the names
+    /// of apps that are still visible. `NSRunningApplication.hide()` returns false even
+    /// when hiding succeeds (and for apps that are already hidden), so the result is
+    /// judged by `isHidden` after a short delay, not by the return value (B-15).
+    func hideSelectedRunningApplications(completion: @escaping @MainActor ([String]) -> Void) {
         let selectedIDs = Set(applications.filter(\.isEnabled).map(\.bundleIdentifier))
-        return NSWorkspace.shared.runningApplications
-            .filter { app in
-                guard let id = app.bundleIdentifier else { return false }
-                return selectedIDs.contains(id) && id != Bundle.main.bundleIdentifier
+        let targets = NSWorkspace.shared.runningApplications.filter { app in
+            guard let id = app.bundleIdentifier else { return false }
+            return selectedIDs.contains(id) && id != Bundle.main.bundleIdentifier
+        }
+        targets.filter { !$0.isHidden }.forEach { _ = $0.hide() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            let stillVisible = targets.filter { !$0.isTerminated && !$0.isHidden }
+            stillVisible.forEach { _ = $0.hide() } // one more try before reporting
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                let failed = stillVisible.filter { !$0.isTerminated && !$0.isHidden }
+                    .map { $0.localizedName ?? $0.bundleIdentifier ?? "Unknown application" }
+                MainActor.assumeIsolated { completion(failed) }
             }
-            .compactMap { app in app.hide() ? nil : (app.localizedName ?? app.bundleIdentifier ?? "Unknown application") }
+        }
     }
 
     private func save() {
