@@ -13,8 +13,8 @@ import LocalAuthenticationEmbeddedUI
 /// Window levels keep system dialogs usable: the card at the pop-up level (101),
 /// Blackout just under it at 100 (above the Dock and menu bar). The macOS Touch ID / password dialog sits at 1000, so it always
 /// appears above CahVeil. The card and cover belong to the Space they were shown on:
-/// swiping to another Space or the desktop leaves them behind (the app stays locked and the
-/// keyboard guard stays on), and they move to the current Space when the app is opened again.
+/// swiping to another Space or the desktop closes them (the app stays hidden and locked,
+/// and the keyboard guard stays on); opening the app again brings the card back there.
 /// The engine decides when; this service only draws.
 @MainActor
 final class PrivacyShieldService {
@@ -29,6 +29,9 @@ final class PrivacyShieldService {
 
     var isPresented: Bool { card != nil }
     var isFullCover: Bool { isPresented && appearance == .maximum }
+    private(set) var presentedAt: Date?
+    /// False once the user has swiped to another Space: the card stays behind on its own.
+    var isCardOnActiveSpace: Bool { card?.isOnActiveSpace ?? false }
 
     /// Returns false if nothing could be drawn (no screens); the engine then fails closed.
     @discardableResult
@@ -52,6 +55,7 @@ final class PrivacyShieldService {
                                  onUsePassword: { [weak self] in self?.onUsePassword?() },
                                  onNotNow: { [weak self] in self?.onNotNow?() })
         self.card = card
+        presentedAt = Date()
         focus()
         return true
     }
@@ -92,7 +96,7 @@ final class PrivacyShieldService {
     func escalateToFullCover() {
         guard isPresented, appearance != .maximum else { return }
         appearance = .maximum
-        backdrops.forEach { $0.orderOut(nil) }
+        backdrops.forEach { $0.orderOut(nil); $0.close() }
         showBlackout(on: NSScreen.screens)
         card?.orderFrontRegardless()
     }
@@ -103,17 +107,34 @@ final class PrivacyShieldService {
     /// takes clicks and keys while the other app keeps the menu bar. Touch ID works either way.
     func focus() {
         guard let card else { return }
-        backdrops.forEach { $0.orderFrontRegardless() }
+        if !backdrops.isEmpty {
+            // Rebuild the cover on the current Space rather than leaving it on the old one.
+            backdrops.forEach { $0.orderOut(nil); $0.close() }
+            showBlackout(on: NSScreen.screens)
+        }
         card.orderFrontRegardless()
         card.makeKey()
     }
 
     func dismiss() {
+        card?.setAuthenticationContext(nil)
         card?.orderOut(nil)
+        card?.close()
         card = nil
+        presentedAt = nil
         model.authContext = nil
-        backdrops.forEach { $0.orderOut(nil) }
+        backdrops.forEach { $0.orderOut(nil); $0.close() }
         backdrops = []
+        sweepOrphans()
+    }
+
+    /// Belt and braces: no lock card or cover may outlive the curtain, on any Space.
+    func sweepOrphans() {
+        for window in NSApp.windows where window is LockCardPanel || window is BackdropPanel {
+            guard window !== card, !backdrops.contains(where: { $0 === window }) else { continue }
+            window.orderOut(nil)
+            window.close()
+        }
     }
 
     private func showBlackout(on screens: [NSScreen]) {

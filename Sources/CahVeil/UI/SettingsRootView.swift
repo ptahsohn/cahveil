@@ -12,7 +12,7 @@ struct SettingsRootView: View {
         VStack(alignment: .leading, spacing: 16) {
             header
             lockBanner
-            if runtime.inputGuardStatus != .running { inputGuardBanner }
+            InputGuardStatusRow()
             Divider()
             Text("Protected applications").font(.headline)
             appList
@@ -52,26 +52,6 @@ struct SettingsRootView: View {
                 .frame(width: 110)
             }
         }
-    }
-
-    /// F-01.9 onboarding: the keyboard guard needs Accessibility access.
-    private var inputGuardBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "keyboard.badge.exclamationmark").foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Full-screen protection is off").font(.callout.weight(.semibold))
-                Text(runtime.inputGuardStatus == .failed
-                     ? "macOS stopped the keyboard guard. Restart CahVeil to try again."
-                     : "macOS can't hide full-screen apps. Allow CahVeil under Accessibility so a locked app gets no typing or clicks.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if runtime.inputGuardStatus != .failed {
-                Button("Allow…") { InputGuard.requestPermission() }
-            }
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.08)))
     }
 
     private var lockBanner: some View {
@@ -141,7 +121,7 @@ struct SettingsRootView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("How locking works", systemImage: "info.circle").font(.subheadline.weight(.semibold))
-            Text("A locked app is hidden and the screen is covered until you unlock it with Touch ID or your Mac password. Keystrokes never reach the locked app.")
+            Text("A locked app stays hidden and only the CahVeil card shows until you unlock it with Touch ID or your Mac password. With the keyboard guard on, typing and clicks never reach a locked app.")
             Text("Emergency: Control-Option-Shift-Command-U removes the lock screen. Your apps stay hidden and locked.")
             Text("Quitting, pausing and delisting all require authentication. Finder, System Settings, Terminal and Activity Monitor can never be locked.")
         }

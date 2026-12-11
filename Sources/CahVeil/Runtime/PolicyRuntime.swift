@@ -113,6 +113,9 @@ final class PolicyRuntime: ObservableObject {
             degraded = engine.state.degraded
         }
         syncInputGuard()
+        // The engine is the source of truth: with no curtain, nothing may stay on screen.
+        if engine.state.curtainApp == nil, shield.isPresented { shield.dismiss() }
+        if engine.state.curtainApp == nil { shield.sweepOrphans() }
     }
 
     /// Every tracked app that is not unlocked gets no keyboard or mouse input.
@@ -240,6 +243,14 @@ final class PolicyRuntime: ObservableObject {
                 self.checkWindowsClosed(app, ref)
             }
             .store(in: &subscriptions)
+        // Swiping to another Space or the desktop: the card does not follow. Close it
+        // (the app stays hidden and locked, the keyboard guard stays on); opening the
+        // app again shows it on that Space.
+        center.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .sink { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.spaceDidChange() }
+            }
+            .store(in: &subscriptions)
         apps(NSWorkspace.didTerminateApplicationNotification)
             .sink { [weak self] app in
                 guard let id = app.bundleIdentifier else { return }
@@ -247,6 +258,13 @@ final class PolicyRuntime: ObservableObject {
                 self?.send(.appTerminated(bundleIdentifier: id))
             }
             .store(in: &subscriptions)
+    }
+
+    private func spaceDidChange() {
+        guard engine.state.curtainApp != nil, shield.isPresented, !shield.isCardOnActiveSpace,
+              !auth.isShowingSystemDialog,
+              let shown = shield.presentedAt, Date().timeIntervalSince(shown) > 1.0 else { return }
+        send(.lockCardDismissed)
     }
 
     /// F-03.4: Messages, Mail and others keep running after Cmd+Q. If an unlocked

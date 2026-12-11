@@ -38,13 +38,27 @@ final class InputGuard {
 
     static var isPermitted: Bool { AXIsProcessTrusted() }
 
-    /// Shows the macOS Accessibility prompt and opens the right Settings pane. Only on a user click.
+    /// macOS 27.3 moved this permission from Accessibility to
+    /// "System & App Protection Override", with a per-app "Choose Apps" option.
+    static var usesProtectionOverridePane: Bool {
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+    }
+
+    static var setupInstructions: String {
+        usesProtectionOverridePane
+            ? "In Privacy & Security > System & App Protection Override, add CahVeil, choose \u{201C}Choose Apps\u{201D}, add each app you protect and set it to Always. Avoid the full override."
+            : "In Privacy & Security > Accessibility, turn on CahVeil."
+    }
+
+    /// Shows the macOS permission prompt and opens the right Settings pane. Only on a user click.
     static func requestPermission() {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        // The old Accessibility deep link goes nowhere on 27.3, so open Privacy & Security there.
+        let link = usesProtectionOverridePane
+            ? "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+            : "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
     }
 
     func start() {

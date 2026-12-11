@@ -13,6 +13,25 @@ struct CahVeilApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
+    private let menu = NSMenu()
+    private let popover = NSPopover()
+
+    @objc private func statusItemClicked() {
+        guard let button = statusItem.button else { return }
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            popover.performClose(nil)
+            statusItem.menu = menu            // show the menu once, then go back to the panel
+            button.performClick(nil)
+            statusItem.menu = nil
+        } else if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
     private let runtime = PolicyRuntime.shared
     private let store = ProtectionStore.shared
 
@@ -30,12 +49,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: "CahVeil")
         statusItem.button?.toolTip = "CahVeil — Application Privacy"
-        let menu = NSMenu()
+        // Left click: the settings panel. Right click (or Control-click): the classic menu.
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusItemClicked)
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         menu.delegate = self
-        statusItem.menu = menu
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = NSHostingController(rootView: MenuBarPanelView(
+            onOpenSettings: { [weak self] in self?.popover.performClose(nil); self?.openSettings() },
+            onQuit: { [weak self] in self?.popover.performClose(nil); self?.confirmQuit() }))
 
         runtime.onQuitAuthorised = { [weak self] in self?.hideSelectedAppsAndQuit() }
         runtime.start()
+        #if DEBUG
+        // Development aid for screenshots: CVL_OPEN_PANEL=1 opens the menu bar panel at launch.
+        if ProcessInfo.processInfo.environment["CVL_OPEN_PANEL"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.statusItemClicked() }
+        }
+        #endif
     }
 
     /// Quitting from the Dock or with Cmd+Q goes through the same authenticated path.
@@ -60,11 +92,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
         statusItem.isEnabled = false
         menu.addItem(statusItem)
-        if runtime.inputGuardStatus != .running {
-            let guardItem = item(runtime.inputGuardStatus == .failed
-                                 ? "Keyboard guard stopped (full-screen apps less protected)"
-                                 : "Enable Full-Screen Protection…", #selector(enableInputGuard))
-            menu.addItem(guardItem)
+        if runtime.inputGuardStatus == .running {
+            let on = NSMenuItem(title: "Keyboard guard is on", action: nil, keyEquivalent: "")
+            on.isEnabled = false
+            menu.addItem(on)
+        } else {
+            menu.addItem(item(runtime.inputGuardStatus == .failed
+                              ? "Keyboard guard stopped (reopen CahVeil to retry)"
+                              : "Enable Full-Screen Protection…", #selector(enableInputGuard)))
         }
         menu.addItem(.separator())
         menu.addItem(item("Open CahVeil Settings…", #selector(openSettings), key: ","))
@@ -95,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func enableInputGuard() { InputGuard.requestPermission() }
-    @objc private func openSettings() { SettingsWindowController.shared.show() }
+    @objc func openSettings() { SettingsWindowController.shared.show() }
     @objc private func resume() { runtime.request(.resume) }
     @objc private func pause15() { runtime.request(.pause(.minutes(15))) }
     @objc private func pause60() { runtime.request(.pause(.minutes(60))) }
