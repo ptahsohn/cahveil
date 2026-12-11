@@ -14,7 +14,10 @@ final class ProtectionStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        Self.migrateFromCahVaultLock(into: defaults, key: applicationsKey)
+        // Unit tests run inside the app; they must never read or write real settings.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            Self.migrateFromCahVaultLock(into: defaults, key: applicationsKey)
+        }
         if let data = defaults.data(forKey: applicationsKey),
            let decoded = try? JSONDecoder().decode([ProtectedApplication].self, from: data) {
             // Assign the wrapper directly: loading must not write back (a launch-argument
