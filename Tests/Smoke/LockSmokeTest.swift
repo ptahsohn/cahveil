@@ -46,16 +46,18 @@ pause(1.5)
 let cards = cvlWindows(pid: cvlPid).filter { $0.layer == 101 }.count
 check("B-04 repeat activate", textEdit()?.isHidden == true && cards == 1, "hidden=\(textEdit()?.isHidden ?? false) cards=\(cards)")
 
-// F-01.8 (revised): switching to Finder keeps the app hidden and the card in place
+// F-01.8: switching away keeps the app hidden and locked. The card stays on its own
+// Space (it may or may not be visible from Finder's); B-06 checks it comes back.
 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
 pause(2)
 let cardsAfter = cvlWindows(pid: cvlPid).filter { $0.layer == 101 }.count
-check("F-01.8 switch away", textEdit()?.isHidden == true && cardsAfter == 1, "hidden=\(textEdit()?.isHidden ?? false) cards=\(cardsAfter)")
+check("F-01.8 switch away", textEdit()?.isHidden == true && cardsAfter <= 1, "hidden=\(textEdit()?.isHidden ?? false) cards visible here=\(cardsAfter)")
 
 // B-06 style: activate again after abandoning -> locks again
 textEdit()?.activate(); pause(2)
-check("B-06 relock after abandon", textEdit()?.isHidden == true && cvlWindows(pid: cvlPid).contains { $0.layer == 101 },
-      "hidden=\(textEdit()?.isHidden ?? false)")
+let cardBack = cvlWindows(pid: cvlPid).filter { $0.layer == 101 }.count
+check("B-06 card returns with the app", textEdit()?.isHidden == true && cardBack == 1,
+      "hidden=\(textEdit()?.isHidden ?? false) cards=\(cardBack)")
 
 // Clean up phase 1
 cvl.terminate(); pause(1)

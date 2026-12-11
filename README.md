@@ -55,7 +55,7 @@ macOS cannot always hide an app, for example some full-screen windows. CahVeil's
 
 ## Privacy modes
 
-A locked app stays hidden, so it never shows on screen, in Mission Control or in App Exposé. **Card only** (default) shows just the CahVeil unlock card, on whichever Space you are on; the app comes back only after Touch ID or your password. **Blackout** also covers every display. If an app refuses to hide, CahVeil switches to Blackout on its own. Touch ID works inside the card; "Use Password" opens the macOS password dialog above the card. Clicking the app in the Dock, a notification, Cmd+Tab or `open -a` re-hides it straight away, and switching to another app leaves the card in place until you unlock or choose Not Now. (The earlier frosted "Veil" mode was retired; saved apps that used it now use Card only.)
+A locked app stays hidden, so it never shows on screen, in Mission Control or in App Exposé. **Card only** (default) shows just the CahVeil unlock card, on the Space where you opened the app (swipe to another Space and it stays behind; open the app again and it comes back); the app comes back only after Touch ID or your password. **Blackout** also covers every display. If an app refuses to hide, CahVeil switches to Blackout on its own. Touch ID works inside the card; "Use Password" opens the macOS password dialog above the card. Clicking the app in the Dock, a notification, Cmd+Tab or `open -a` re-hides it straight away, and switching to another app leaves the card in place until you unlock or choose Not Now. (The earlier frosted "Veil" mode was retired; saved apps that used it now use Card only.)
 
 ## Design and source reference
 

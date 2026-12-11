@@ -12,7 +12,9 @@ import LocalAuthenticationEmbeddedUI
 ///
 /// Window levels keep system dialogs usable: the card at the pop-up level (101),
 /// Blackout just under it at 100 (above the Dock and menu bar). The macOS Touch ID / password dialog sits at 1000, so it always
-/// appears above CahVeil. The card joins every Space so it never strands on another one.
+/// appears above CahVeil. The card and cover belong to the Space they were shown on:
+/// swiping to another Space or the desktop leaves them behind (the app stays locked and the
+/// keyboard guard stays on), and they move to the current Space when the app is opened again.
 /// The engine decides when; this service only draws.
 @MainActor
 final class PrivacyShieldService {
@@ -101,6 +103,7 @@ final class PrivacyShieldService {
     /// takes clicks and keys while the other app keeps the menu bar. Touch ID works either way.
     func focus() {
         guard let card else { return }
+        backdrops.forEach { $0.orderFrontRegardless() }
         card.orderFrontRegardless()
         card.makeKey()
     }
@@ -143,7 +146,8 @@ private final class BackdropPanel: NSPanel {
     init(frame: CGRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = NSWindow.Level(rawValue: 100) // under the card (101), over the Dock and menu bar
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // Stays on the Space it was shown on (for example a full-screen app's Space).
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         isOpaque = true
         backgroundColor = NSColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1)
         ignoresMouseEvents = false          // swallow clicks so nothing underneath activates
@@ -179,8 +183,9 @@ private final class LockCardPanel: NSPanel {
         becomesKeyOnlyIfNeeded = false
         // Below the system Touch ID / password dialog (level 1000), above everything else we draw.
         level = .popUpMenu
-        // On every Space, so switching Spaces or full-screen apps never leaves it behind.
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // Tied to the Space it is shown on: swiping away leaves it there; bringing it
+        // forward again (the user returns to the locked app) moves it to the current Space.
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
