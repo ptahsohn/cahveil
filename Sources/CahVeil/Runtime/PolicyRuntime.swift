@@ -263,7 +263,7 @@ final class PolicyRuntime: ObservableObject {
     private func spaceDidChange() {
         guard engine.state.curtainApp != nil, shield.isPresented, !shield.isCardOnActiveSpace,
               !auth.isShowingSystemDialog,
-              let shown = shield.presentedAt, Date().timeIntervalSince(shown) > 1.0 else { return }
+              let shown = shield.shownAt, Date().timeIntervalSince(shown) > PrivacyShieldService.spaceSettleTime else { return }
         send(.lockCardDismissed)
     }
 

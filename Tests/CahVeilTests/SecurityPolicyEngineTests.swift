@@ -115,6 +115,18 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertEqual(engine.state.curtainApp, whatsapp.bundleIdentifier)
     }
 
+    // Touch ID is cancelled by macOS when the card loses focus; returning to the app restarts it.
+    func testReturningToLockedAppAfterCancelRestartsTouchID() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        _ = engine.handle(.authCompleted(requestID: id(1), outcome: .cancelled), at: t0)
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
+        let commands = engine.handle(.appActivated(whatsapp), at: t0.addingTimeInterval(2))
+        XCTAssertEqual(commands.prefix(2), [.hideApp(whatsapp), .focusLockCard])
+        XCTAssertEqual(requestIDs(commands), [id(2)])
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .authenticating(requestID: id(2)))
+    }
+
     func testTouchIDDialogHostDoesNotCancelAuthentication() {
         var engine = makeEngine()
         _ = engine.handle(.appActivated(whatsapp), at: t0)

@@ -181,6 +181,9 @@ struct SecurityPolicyEngine {
                 out.append(.hideApp(ref))
                 out.append(.focusLockCard)
                 out.append(.record(.init(.lockReasserted, id)))
+                // Coming back to the app after a cancelled or failed attempt: start Touch ID
+                // again straight away, so a touch works without clicking the card first.
+                beginAuthentication(for: ref, now, &out)
             } else {
                 if state.curtainApp != nil { collapseCurtain(&out) }
                 out.append(.hideApp(ref))

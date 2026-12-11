@@ -29,7 +29,6 @@ final class PrivacyShieldService {
 
     var isPresented: Bool { card != nil }
     var isFullCover: Bool { isPresented && appearance == .maximum }
-    private(set) var presentedAt: Date?
     /// False once the user has swiped to another Space: the card stays behind on its own.
     var isCardOnActiveSpace: Bool { card?.isOnActiveSpace ?? false }
 
@@ -54,8 +53,13 @@ final class PrivacyShieldService {
                                  onRetry: { [weak self] in self?.onRetry?() },
                                  onUsePassword: { [weak self] in self?.onUsePassword?() },
                                  onNotNow: { [weak self] in self?.onNotNow?() })
+        // macOS cancels embedded Touch ID when the card loses key focus (for example when
+        // hiding the app hands focus to Safari). Whenever the card is key again, restart it.
+        card.onBecameKey = { [weak self] in
+            guard let self, self.model.status == .cancelled else { return }
+            self.onRetry?()
+        }
         self.card = card
-        presentedAt = Date()
         focus()
         return true
     }
@@ -86,6 +90,23 @@ final class PrivacyShieldService {
         }
     }
 
+    /// Opening an app from a full-screen Space makes macOS switch Spaces, and hiding it
+    /// may switch back. While that settles the card shows on every Space; afterwards it
+    /// stays on the Space the user ended up on.
+    private func settleOnCurrentSpace(_ card: NSPanel) {
+        shownAt = Date()
+        card.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.spaceSettleTime) { [weak self, weak card] in
+            guard let self, let card, card === self.card,
+                  Date().timeIntervalSince(self.shownAt ?? .distantPast) >= Self.spaceSettleTime - 0.05 else { return }
+            card.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+        }
+    }
+
+    static let spaceSettleTime: TimeInterval = 1.5
+    /// When the card was last shown or brought back; Space changes before it settles are macOS's own.
+    private(set) var shownAt: Date?
+
     private func raiseCard() {
         guard let card, card.level != .popUpMenu else { return }
         card.level = .popUpMenu
@@ -112,8 +133,19 @@ final class PrivacyShieldService {
             backdrops.forEach { $0.orderOut(nil); $0.close() }
             showBlackout(on: NSScreen.screens)
         }
+        settleOnCurrentSpace(card)
         card.orderFrontRegardless()
         card.makeKey()
+        // Hiding the locked app makes macOS activate another app a moment later, which
+        // takes key focus from the card and with it Touch ID. Take key focus back.
+        for delay in [0.2, 0.5, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, let card = self.card, card === self.card, !card.isKeyWindow,
+                      card.level == .popUpMenu,              // not while the password dialog is up
+                      card.isOnActiveSpace else { return }
+                card.makeKey()
+            }
+        }
     }
 
     func dismiss() {
@@ -121,7 +153,7 @@ final class PrivacyShieldService {
         card?.orderOut(nil)
         card?.close()
         card = nil
-        presentedAt = nil
+        shownAt = nil
         model.authContext = nil
         backdrops.forEach { $0.orderOut(nil); $0.close() }
         backdrops = []
@@ -228,6 +260,12 @@ private final class LockCardPanel: NSPanel {
         contentView = container
     }
 
+    var onBecameKey: (() -> Void)?
+    override func becomeKey() {
+        super.becomeKey()
+        onBecameKey?()
+    }
+
     static let authSlotSize: CGFloat = 64
     /// Distance from the card's bottom edge; matches the space LockCardView leaves.
     static let authSlotBottom: CGFloat = 104
@@ -236,9 +274,12 @@ private final class LockCardPanel: NSPanel {
     func setAuthenticationContext(_ context: LAContext?) {
         authSlot.subviews.forEach { $0.removeFromSuperview() }
         guard let context else { return }
-        let view = LAAuthenticationView(context: context, controlSize: .large)
-        view.frame = authSlot.bounds
-        view.autoresizingMask = [.width, .height]
+        // The regular size draws a 64 × 64 glyph, exactly the slot. (The large size is
+        // 128 × 128 and was squeezed into the slot, which pushed the glyph off centre.)
+        let view = LAAuthenticationView(context: context, controlSize: .regular)
+        let size = view.fittingSize.width > 0 ? view.fittingSize : authSlot.bounds.size
+        view.frame = CGRect(x: (authSlot.bounds.width - size.width) / 2, y: (authSlot.bounds.height - size.height) / 2,
+                            width: size.width, height: size.height)
         authSlot.addSubview(view)
         orderFrontRegardless()
         contentView?.layoutSubtreeIfNeeded()

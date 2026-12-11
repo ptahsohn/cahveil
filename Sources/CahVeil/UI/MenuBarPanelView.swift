@@ -87,10 +87,18 @@ struct MenuBarPanelView: View {
     }
 
     private func row(_ app: ProtectedApplication) -> some View {
-        HStack(spacing: 8) {
-            appIcon(app.bundleIdentifier)
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                appIcon(app.bundleIdentifier)
                 Text(app.displayName).font(.callout.weight(.medium)).lineLimit(1)
+                Spacer()
+                Button { runtime.request(.delist(bundleIdentifier: app.bundleIdentifier)) } label: {
+                    Image(systemName: "minus.circle")
+                }
+                .buttonStyle(.borderless)
+                .help("Stop protecting this app (needs Touch ID or your password)")
+            }
+            HStack(spacing: 10) {
                 Picker("", selection: Binding(
                     get: { app.privacyMode },
                     set: { value in store.update(app.bundleIdentifier) { $0.privacyMode = value } })) {
@@ -99,23 +107,19 @@ struct MenuBarPanelView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)
-                .frame(width: 150)
-                .disabled(!unlocked)
+                .fixedSize()
+                Spacer()
+                Text("Relock").font(.caption).foregroundStyle(.secondary).fixedSize()
+                Toggle("", isOn: Binding(
+                    get: { app.relockOnSwitch },
+                    set: { value in store.update(app.bundleIdentifier) { $0.relockOnSwitch = value } }))
+                    .labelsHidden()
+                    .toggleStyle(.switch).controlSize(.mini)
+                    .help("Lock again when you switch away from the app")
             }
-            Spacer()
-            Toggle("Relock", isOn: Binding(
-                get: { app.relockOnSwitch },
-                set: { value in store.update(app.bundleIdentifier) { $0.relockOnSwitch = value } }))
-                .toggleStyle(.switch).controlSize(.mini)
-                .disabled(!unlocked)
-                .help("Lock again when you switch away from the app")
-            Button { runtime.request(.delist(bundleIdentifier: app.bundleIdentifier)) } label: {
-                Image(systemName: "minus.circle")
-            }
-            .buttonStyle(.borderless)
-            .help("Stop protecting this app (needs Touch ID or your password)")
+            .disabled(!unlocked)
         }
-        .padding(8)
+        .padding(10)
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
     }
 
