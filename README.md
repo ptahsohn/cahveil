@@ -1,6 +1,15 @@
 # CahVeil
 
-A native macOS application-locking utility, being rebuilt with an adaptive, per-application privacy shield. This repository is a clean first implementation scaffold informed by the uploaded MakLock source archive.
+A macOS menu-bar app that locks the apps you choose. A locked app stays hidden, and only the CahVeil card shows, until you unlock it with Touch ID or your Mac password. Inspired by [MakLock](https://github.com/dutkiewiczmaciej/MakLock).
+
+## Install (0.1.0)
+
+1. Download `CahVeil-0.1.0.dmg` from [Releases](https://github.com/ptahsohn/cahveil/releases) and drag CahVeil to Applications.
+2. The build is ad-hoc signed and **not notarized**, so macOS blocks the first launch. Open it once with right-click > Open, or allow it under System Settings > Privacy & Security.
+3. For full-screen protection, give CahVeil the control permission: on macOS 27.3 and later, Privacy & Security > **System & App Protection Override** > add CahVeil > **Choose Apps** > add each app you protect, set to **Always**. Avoid the full override. On earlier macOS, turn CahVeil on under Accessibility.
+4. Click the shield in the menu bar, choose Add, and pick an open app to protect.
+
+Each new unsigned build counts as a new app to macOS: after updating, remove CahVeil from the permission list and add it again.
 
 ## Design documents
 
@@ -16,7 +25,7 @@ A native macOS application-locking utility, being rebuilt with an adaptive, per-
 
 Version 0.1.0, milestone 0.1 ("stabilise") in progress. Implemented so far:
 
-- **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. 35 unit tests, including a randomized invariant run over 2 000 event sequences.
+- **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. 40 unit tests, including a randomized invariant run over 2 000 event sequences.
 - **Hidden-app lock:** a locked app is kept hidden and only the CahVeil unlock card shows. Typing, Cmd+N and the app's menus cannot reach a hidden app.
 - **Fail closed:** locking no longer depends on finding a window.
 - **Lifecycle:** launch, activation, startup scan of running apps, termination, and "quit but still running" (Messages, Mail).
@@ -42,7 +51,8 @@ Requires macOS 13+, Xcode 15+, and [XcodeGen](https://github.com/yonaskolb/Xcode
 
 ```bash
 brew install xcodegen
-cd CahVeil
+git clone https://github.com/ptahsohn/cahveil.git
+cd cahveil
 xcodegen generate
 open CahVeil.xcodeproj
 ```
@@ -63,7 +73,7 @@ The uploaded MakLock archive is MIT-licensed. CahVeil is a clean-room project sc
 
 ## Build configuration note
 
-The included `project.yml` is an XcodeGen project specification. Run `xcodegen generate` to produce `CahVeil.xcodeproj`. The generated project is intentionally not committed in this starter archive.
+The included `project.yml` is an XcodeGen project specification. Run `xcodegen generate` to produce `CahVeil.xcodeproj`. The generated project is not committed.
 
 ## Menu-bar and quit behaviour
 
