@@ -40,6 +40,7 @@ jobs:
       - name: Build and run unit tests
         run: |
           set -o pipefail
+          mkdir -p ci-logs
           xcodebuild test \
             -project CahVeil.xcodeproj \
             -scheme CahVeil \
@@ -47,12 +48,12 @@ jobs:
             -derivedDataPath build \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
             ENABLE_HARDENED_RUNTIME=NO \
-            | tee build/xcodebuild-test.log
+            | tee ci-logs/xcodebuild-test.log
 
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xcodebuild-test-log
-          path: build/xcodebuild-test.log
+          path: ci-logs/xcodebuild-test.log
           if-no-files-found: ignore
