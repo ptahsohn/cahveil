@@ -29,7 +29,6 @@ struct PolicyState: Equatable, Sendable {
     var apps: [String: AppRuntime] = [:]
     /// The app whose lock curtain is currently on screen, if any. At most one.
     var curtainApp: String?
-    var curtainShownAt: Date?
     var pendingPrivileged: [UUID: PrivilegedAction] = [:]
     var lastTrustedAuthAt: Date?
     var degraded: DegradedReason?
@@ -42,10 +41,6 @@ struct PolicyState: Equatable, Sendable {
 struct SecurityPolicyEngine {
     static let privilegedAuthFreshness: TimeInterval = 30
     static let lockCardTimeout: TimeInterval = 60
-    /// Hiding the protected app makes macOS activate whichever app was in front
-    /// before it. Activations this soon after the curtain appears are treated as
-    /// that side effect, not as the user switching away.
-    static let curtainSettleInterval: TimeInterval = 1.0
 
     private(set) var state: PolicyState
     private let makeID: () -> UUID
@@ -158,17 +153,12 @@ struct SecurityPolicyEngine {
     private mutating func activated(_ ref: AppRef, _ now: Date, _ out: inout [PolicyCommand]) {
         let id = ref.bundleIdentifier
         guard isProtected(id) else {
-            // Switching to another real app abandons the lock card; the protected app
-            // stays hidden and locked (F-01.8). Background agents such as the Touch ID
-            // dialog host are not "regular" and are ignored.
-            if ref.isRegular, let curtain = state.curtainApp {
-                if let shown = state.curtainShownAt, now.timeIntervalSince(shown) < Self.curtainSettleInterval, now >= shown {
-                    out.append(.focusLockCard)
-                    return
-                }
-                out.append(.record(.init(.lockAbandoned, curtain, ["reason": "switchedAway"])))
-                collapseCurtain(&out)
-            }
+            // Another app coming forward changes nothing. The locked app is hidden, so
+            // its content and keyboard input are safe whatever is in front, and the lock
+            // card (which covers only where the app was) stays until the user unlocks,
+            // presses Not Now, or it times out. Not reacting also avoids focus fights:
+            // hiding an app makes macOS activate another one, and some apps take focus
+            // straight back. (Revised F-01.8 after the second hands-on test.)
             return
         }
         if state.apps[id] == nil || state.apps[id]?.ref.pid != ref.pid {
@@ -183,20 +173,19 @@ struct SecurityPolicyEngine {
             if let other = state.curtainApp, other != id { collapseCurtain(&out) }
         case .authenticating:
             // Each re-hide makes macOS activate another app again; restart the settle window.
-            if state.curtainApp == id { state.curtainShownAt = now }
             out.append(.hideApp(ref))
+            out.append(.focusLockCard)
             out.append(.record(.init(.lockReasserted, id)))
         case .locked:
             if state.curtainApp == id {
-                state.curtainShownAt = now
                 out.append(.hideApp(ref))
+                out.append(.focusLockCard)
                 out.append(.record(.init(.lockReasserted, id)))
             } else {
                 if state.curtainApp != nil { collapseCurtain(&out) }
                 out.append(.hideApp(ref))
-                out.append(.presentCurtain(ref, appearance: state.policies[id]?.appearance ?? .balanced))
+                out.append(.presentCurtain(ref, appearance: state.policies[id]?.appearance ?? .minimal))
                 state.curtainApp = id
-                state.curtainShownAt = now
                 out.append(.record(.init(.lockShown, id)))
                 beginAuthentication(for: ref, now, &out)
             }
@@ -236,8 +225,7 @@ struct SecurityPolicyEngine {
                 out.append(.dismissCurtain)
                 out.append(.cancelTimer(.cardTimeout))
                 state.curtainApp = nil
-                state.curtainShownAt = nil
-            }
+                    }
             out.append(.unhideAndActivate(app.ref))
             out.append(.record(.init(.authSucceeded, id)))
             out.append(.record(.init(.unlockGranted, id)))
@@ -317,7 +305,6 @@ struct SecurityPolicyEngine {
         out.append(.dismissCurtain)
         out.append(.cancelTimer(.cardTimeout))
         state.curtainApp = nil
-        state.curtainShownAt = nil
     }
 
     private mutating func resume(_ out: inout [PolicyCommand]) {

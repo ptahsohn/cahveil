@@ -45,7 +45,7 @@ Invariants (tested in T-ENG-INV-*):
 - I-3 No transition out of `Locked` is caused by time passing alone, except `scheduleExited`.
 - I-4 Emergency recovery, card timeout and cancel never lead to `Unlocked`.
 - I-5 Sleep, screen lock and Quick Lock move every `Unlocked`, `Grace` and `Exempt` app to `Locked` in one event.
-- I-6 Hiding an app makes macOS activate the previously frontmost app. Activations within 1 s of the curtain appearing are treated as that side effect (the card is refocused), not as the user switching away. Found during 0.1 testing.
+- I-6 Activations of other apps never change lock state. Hiding an app makes macOS activate another app, and some apps take focus straight back, so reacting to them caused a focus tug-of-war. The card stays until unlock, Not Now or the 60 s timeout; any activation of the locked app re-hides it and refocuses the card.
 
 ## 2. Global protection mode
 
@@ -156,7 +156,7 @@ sequenceDiagram
     U->>WS: Clicks WhatsApp in Dock
     WS->>E: appActivated(WhatsApp)
     E-->>AC: hideApp(WhatsApp)
-    E-->>SH: presentCurtain(WhatsApp, balanced)
+    E-->>SH: presentCurtain(WhatsApp, minimal)
     E-->>AU: requestAuthentication(id, WhatsApp, TouchID or Mac pwd)
     E-->>LOG: recordEvent(lockShown)
     AU->>U: Touch ID prompt

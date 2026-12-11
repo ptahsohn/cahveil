@@ -115,7 +115,8 @@ final class PolicyRuntime: ObservableObject {
             app.unhide()
             app.activate()
         case .presentCurtain(let ref, let appearance):
-            if !shield.present(appName: ref.displayName, bundleIdentifier: ref.bundleIdentifier, appearance: appearance) {
+            if !shield.present(appName: ref.displayName, bundleIdentifier: ref.bundleIdentifier,
+                               appearance: appearance, windowFrames: cardAnchorFrames(for: ref)) {
                 send(.shieldFailed(bundleIdentifier: ref.bundleIdentifier))
             }
         case .updateCard(let status):
@@ -208,12 +209,14 @@ final class PolicyRuntime: ObservableObject {
         apps(NSWorkspace.didActivateApplicationNotification)
             .sink { [weak self] app in
                 guard let self, let ref = self.makeRef(app) else { return }
+                self.rememberWindowFrames(app)
                 self.send(.appActivated(ref))
             }
             .store(in: &subscriptions)
         apps(NSWorkspace.didDeactivateApplicationNotification)
             .sink { [weak self] app in
                 guard let self, let ref = self.makeRef(app) else { return }
+                self.rememberWindowFrames(app)
                 self.send(.appDeactivated(ref))
                 self.checkWindowsClosed(app, ref)
             }
@@ -221,6 +224,7 @@ final class PolicyRuntime: ObservableObject {
         apps(NSWorkspace.didTerminateApplicationNotification)
             .sink { [weak self] app in
                 guard let id = app.bundleIdentifier else { return }
+                self?.lastWindowFrames[app.processIdentifier] = nil
                 self?.send(.appTerminated(bundleIdentifier: id))
             }
             .store(in: &subscriptions)
@@ -254,6 +258,22 @@ final class PolicyRuntime: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Where the app's windows are, for placing the lock card. Frames are remembered from
+    /// when the app was last visible, because a locked app is already hidden.
+    private var lastWindowFrames: [pid_t: [CGRect]] = [:]
+
+    private func rememberWindowFrames(_ app: NSRunningApplication) {
+        let frames = WindowInspector.windowFrames(pid: app.processIdentifier, onScreenOnly: true)
+        if !frames.isEmpty { lastWindowFrames[app.processIdentifier] = frames }
+    }
+
+    private func cardAnchorFrames(for ref: AppRef) -> [CGRect] {
+        let live = WindowInspector.windowFrames(pid: ref.pid, onScreenOnly: true)
+        if !live.isEmpty { return live }
+        if let remembered = lastWindowFrames[ref.pid], !remembered.isEmpty { return remembered }
+        return WindowInspector.windowFrames(pid: ref.pid, onScreenOnly: false)
     }
 
     private func makeRef(_ app: NSRunningApplication) -> AppRef? {

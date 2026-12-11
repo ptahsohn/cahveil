@@ -32,7 +32,7 @@ struct PolicySettings: Codable, Equatable {
     var relockOnSleepOrScreenLock: Bool         // F-09.1/09.5
     var reauthInterval: Duration?               // F-09.6, nil = never
     var authMethods: AuthMethodSet              // F-04.6
-    var privacyAppearance: PrivacyMode          // minimal | balanced | maximum
+    var privacyAppearance: PrivacyMode          // minimal (Card only) | maximum (Blackout); legacy "balanced" loads as minimal
     var schedule: Schedule                      // F-08
     var networkCondition: NetworkCondition?     // F-08.6 (0.5)
     var maxExceptionDuration: Duration?         // nil = exceptions not allowed

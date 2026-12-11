@@ -18,7 +18,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
             return UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", self.counter))!
         }
         _ = engine.handle(.configurationChanged([
-            AppPolicy(bundleIdentifier: whatsapp.bundleIdentifier, displayName: "WhatsApp", appearance: .balanced, relockOnSwitch: relockOnSwitch),
+            AppPolicy(bundleIdentifier: whatsapp.bundleIdentifier, displayName: "WhatsApp", appearance: .minimal, relockOnSwitch: relockOnSwitch),
             AppPolicy(bundleIdentifier: notes.bundleIdentifier, displayName: "Notes", appearance: .maximum, relockOnSwitch: relockOnSwitch),
         ]), at: t0)
         return engine
@@ -42,7 +42,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
         let commands = engine.handle(.appActivated(whatsapp), at: t0)
         XCTAssertEqual(commands, [
             .hideApp(whatsapp),
-            .presentCurtain(whatsapp, appearance: .balanced),
+            .presentCurtain(whatsapp, appearance: .minimal),
             .record(.init(.lockShown, whatsapp.bundleIdentifier)),
             .updateCard(.authenticating),
             .requestAuthentication(requestID: id(1), purpose: .unlockApp(bundleIdentifier: whatsapp.bundleIdentifier), reason: "unlock WhatsApp"),
@@ -57,7 +57,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
         var engine = makeEngine()
         _ = engine.handle(.appActivated(whatsapp), at: t0)
         let commands = engine.handle(.appActivated(whatsapp), at: t0)
-        XCTAssertEqual(commands, [.hideApp(whatsapp), .record(.init(.lockReasserted, whatsapp.bundleIdentifier))])
+        XCTAssertEqual(commands, [.hideApp(whatsapp), .focusLockCard, .record(.init(.lockReasserted, whatsapp.bundleIdentifier))])
     }
 
     // T-ENG-03
@@ -82,39 +82,35 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .authenticating(requestID: id(1)))
     }
 
-    // T-ENG-05
-    func testSwitchingToAnotherRegularAppAbandonsLockWithoutUnlocking() {
+    // T-ENG-05 (revised): other apps coming forward change nothing. The locked app
+    // stays hidden and the card stays until Not Now, unlock, or timeout.
+    func testOtherAppActivationKeepsLockAndCard() {
         var engine = makeEngine()
         _ = engine.handle(.appActivated(whatsapp), at: t0)
-        let commands = engine.handle(.appActivated(safari), at: t0.addingTimeInterval(2))
+        for step in 1...5 {
+            XCTAssertEqual(engine.handle(.appActivated(safari), at: t0.addingTimeInterval(Double(step))), [])
+        }
+        XCTAssertEqual(engine.state.curtainApp, whatsapp.bundleIdentifier)
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .authenticating(requestID: id(1)))
+    }
+
+    func testCardDismissalCancelsPendingAuthAndLateResultCannotUnlock() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        let commands = engine.handle(.lockCardDismissed, at: t0)
         XCTAssertTrue(commands.contains(.cancelAuthentication(requestID: id(1))))
         XCTAssertTrue(commands.contains(.dismissCurtain))
         XCTAssertTrue(commands.contains(.hideApp(whatsapp)))
-        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
-        // The late result of the cancelled request must not unlock.
         XCTAssertEqual(engine.handle(.authCompleted(requestID: id(1), outcome: .success), at: t0), [])
         XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
     }
 
-    func testActivationCausedByHidingDoesNotAbandonLock() {
+    func testRepeatedDockClicksReHideAndRefocusCard() {
         var engine = makeEngine()
         _ = engine.handle(.appActivated(whatsapp), at: t0)
-        // macOS activates the previous app as a side effect of hiding WhatsApp.
-        XCTAssertEqual(engine.handle(.appActivated(safari), at: t0.addingTimeInterval(0.2)), [.focusLockCard])
-        XCTAssertEqual(engine.state.curtainApp, whatsapp.bundleIdentifier)
-        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .authenticating(requestID: id(1)))
-        // A real switch later still abandons the card.
-        XCTAssertTrue(engine.handle(.appActivated(safari), at: t0.addingTimeInterval(5)).contains(.dismissCurtain))
-    }
-
-    func testRepeatedActivationsKeepLockCardDespiteHideSideEffects() {
-        var engine = makeEngine()
-        _ = engine.handle(.appActivated(whatsapp), at: t0)
-        // User keeps clicking the Dock icon every 1.5 s; each re-hide activates Safari.
         for step in 1...5 {
-            let t = t0.addingTimeInterval(Double(step) * 1.5)
-            _ = engine.handle(.appActivated(whatsapp), at: t)
-            XCTAssertEqual(engine.handle(.appActivated(safari), at: t.addingTimeInterval(0.1)), [.focusLockCard])
+            let commands = engine.handle(.appActivated(whatsapp), at: t0.addingTimeInterval(Double(step) * 1.5))
+            XCTAssertEqual(commands.prefix(2), [.hideApp(whatsapp), .focusLockCard])
         }
         XCTAssertEqual(engine.state.curtainApp, whatsapp.bundleIdentifier)
     }

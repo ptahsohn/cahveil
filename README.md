@@ -17,7 +17,7 @@ A native macOS application-locking utility, being rebuilt with an adaptive, per-
 Version 0.1.0, milestone 0.1 ("stabilise") in progress. Implemented so far:
 
 - **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. 35 unit tests, including a randomized invariant run over 2 000 event sequences.
-- **Lock curtain and input blocking:** a locked app is hidden and every display is covered while CahVeil holds keyboard focus. Typing, Cmd+N and the app's menus cannot reach it.
+- **Hidden-app lock:** a locked app is kept hidden and only the CahVeil unlock card shows. Typing, Cmd+N and the app's menus cannot reach a hidden app.
 - **Fail closed:** locking no longer depends on finding a window.
 - **Lifecycle:** launch, activation, startup scan of running apps, termination, and "quit but still running" (Messages, Mail).
 - **Authenticated quit, pause (15 min / 1 h / until login) and delist**, one persisted protection flag, and a 5-minute unlocked settings session.
@@ -51,7 +51,7 @@ Select the CahVeil scheme and build. For development, run locally from Xcode. Do
 
 ## Privacy modes
 
-The locked app is always hidden. The mode only sets what appears around the lock card: **Card only** shows the card alone, **Veil** (default) adds a frosted-glass veil over every display, and **Blackout** covers every display completely. If an app refuses to hide, CahVeil switches to Blackout on its own. Touch ID works inside the card; "Use Password" opens the macOS password dialog.
+A locked app stays hidden, so it never shows on screen, in Mission Control or in App Exposé. **Card only** (default) shows just the CahVeil unlock card, on whichever Space you are on; the app comes back only after Touch ID or your password. **Blackout** also covers every display. If an app refuses to hide, CahVeil switches to Blackout on its own. Touch ID works inside the card; "Use Password" opens the macOS password dialog above the card. Clicking the app in the Dock, a notification, Cmd+Tab or `open -a` re-hides it straight away, and switching to another app leaves the card in place until you unlock or choose Not Now. (The earlier frosted "Veil" mode was retired; saved apps that used it now use Card only.)
 
 ## Design and source reference
 

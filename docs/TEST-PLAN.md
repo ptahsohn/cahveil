@@ -51,7 +51,7 @@ Table-driven: `(initial state, effective policy, event, time) → (expected stat
 | T-ENG-02 | Second activation while authenticating → hide re-issued, no second curtain or request | F-01.4 |
 | T-ENG-03 | authSucceeded → dismiss, unhide+activate, unlocked, unlockGranted | F-01.7 |
 | T-ENG-04 | authSucceeded with stale request ID → ignored | F-06 |
-| T-ENG-05 | User switches to an unprotected app while authenticating → cancelAuth, collapse, stays locked | F-01.8 |
+| T-ENG-05 | User switches to an unprotected app while authenticating → no commands; app stays hidden and the card stays | F-01.8 |
 | T-ENG-06 | Shield failure → stays hidden, degraded(shieldUnavailable) | F-02.2 |
 | T-ENG-07 | Activation with no window info → still locks | F-02.1 |
 | T-ENG-08 | Startup scan locks every running protected app | F-03.2 |
@@ -157,7 +157,7 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 
 ### Automated smoke run
 
-`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, CahVeil frontmost, app hidden) and F-01.8 (switch away keeps the app hidden) without keystrokes. It uses a launch-argument override, so real settings are untouched. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
+`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, card only, one prompt, locked app never frontmost) and F-01.8 (switching away keeps the app hidden and the card in place) without keystrokes. It uses a launch-argument override, so real settings are untouched. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
 
 ## 6. Manual compatibility matrix
 

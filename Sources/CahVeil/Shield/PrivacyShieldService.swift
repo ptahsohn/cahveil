@@ -3,13 +3,16 @@ import SwiftUI
 import LocalAuthentication
 import LocalAuthenticationEmbeddedUI
 
-/// Draws the lock screen (F-01). The locked app itself is hidden, so the lock card
-/// is the only thing that has to appear; the privacy mode only decides what sits
-/// behind it:
-///   Minimal  – the card alone
-///   Balanced – "Veil": the card over a frosted-glass veil on every display
-///   Maximum  – the card over an opaque cover on every display
-/// If the app cannot be hidden, the runtime escalates to the opaque cover (fail closed).
+/// Draws the lock screen (F-01). The locked app itself is always hidden, so its
+/// content never reaches the screen, Mission Control or App Exposé. All that shows
+/// is the CahVeil unlock card; the app comes back only after Touch ID or the password.
+///   Card only – the card alone, centred where the app's main window was
+///   Blackout  – the card plus an opaque cover on every display
+/// If the app cannot be hidden, the runtime escalates to Blackout (fail closed).
+///
+/// Window levels keep system dialogs usable: the card at the pop-up level (101),
+/// Blackout at 999. The macOS Touch ID / password dialog sits at 1000, so it always
+/// appears above CahVeil. The card joins every Space so it never strands on another one.
 /// The engine decides when; this service only draws.
 @MainActor
 final class PrivacyShieldService {
@@ -20,26 +23,28 @@ final class PrivacyShieldService {
     private var backdrops: [NSPanel] = []
     private var card: LockCardPanel?
     private let model = LockCardModel()
-    private var appearance: PrivacyMode = .balanced
+    private var appearance: PrivacyMode = .minimal
 
     var isPresented: Bool { card != nil }
 
     /// Returns false if nothing could be drawn (no screens); the engine then fails closed.
     @discardableResult
-    func present(appName: String, bundleIdentifier: String, appearance: PrivacyMode) -> Bool {
+    func present(appName: String, bundleIdentifier: String, appearance: PrivacyMode, windowFrames: [CGRect]) -> Bool {
         dismiss()
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return false }
         self.appearance = appearance
-        showBackdrops(appearance, on: screens)
+        switch appearance {
+        case .minimal: break
+        case .maximum: showBlackout(on: screens)
+        }
 
         model.appName = appName
         model.appIcon = Self.icon(for: bundleIdentifier)
         model.status = .authenticating
         model.authContext = nil
         model.touchIDAvailable = AuthenticationService.canUseTouchID
-        let host = NSScreen.main ?? screens[0]
-        let card = LockCardPanel(model: model, centeredOn: host.visibleFrame,
+        let card = LockCardPanel(model: model, centeredOn: Self.cardAnchor(windowFrames, screens),
                                  onRetry: { [weak self] in self?.onRetry?() },
                                  onUsePassword: { [weak self] in self?.onUsePassword?() },
                                  onNotNow: { [weak self] in self?.onNotNow?() })
@@ -48,16 +53,22 @@ final class PrivacyShieldService {
         return true
     }
 
-    /// Shows embedded Touch ID for this authentication context inside the card.
+    /// Shows embedded Touch ID for this context inside the card. This must happen
+    /// synchronously, before `evaluatePolicy` starts: if the view is not in a visible
+    /// window yet, macOS shows its own dialog instead (the doubled prompt).
     func attach(_ context: LAContext?) {
         model.authContext = context
-        model.contextID = UUID()
-        focus()
+        card?.setAuthenticationContext(context)
+        // With no context the macOS password dialog is about to appear: never take focus from it.
+        if context != nil { focus() }
     }
 
     func update(_ status: CardStatus) {
         model.status = status
-        if status != .authenticating { model.authContext = nil }
+        if status != .authenticating {
+            model.authContext = nil
+            card?.setAuthenticationContext(nil)
+        }
     }
 
     /// Fail closed: cover every display opaquely, whatever the chosen mode.
@@ -65,14 +76,18 @@ final class PrivacyShieldService {
         guard isPresented, appearance != .maximum else { return }
         appearance = .maximum
         backdrops.forEach { $0.orderOut(nil) }
-        showBackdrops(.maximum, on: NSScreen.screens)
+        showBlackout(on: NSScreen.screens)
         card?.orderFrontRegardless()
     }
 
+    /// Brings the card forward as the key window without activating CahVeil. Since
+    /// macOS 14 a menu-bar app cannot take activation from the app in front (it hands
+    /// it straight back), so the card is a non-activating panel, like Spotlight: it
+    /// takes clicks and keys while the other app keeps the menu bar. Touch ID works either way.
     func focus() {
         guard let card else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        card.makeKeyAndOrderFront(nil)
+        card.orderFrontRegardless()
+        card.makeKey()
     }
 
     func dismiss() {
@@ -83,13 +98,22 @@ final class PrivacyShieldService {
         backdrops = []
     }
 
-    private func showBackdrops(_ appearance: PrivacyMode, on screens: [NSScreen]) {
-        guard appearance != .minimal else { backdrops = []; return }
+    private func showBlackout(on screens: [NSScreen]) {
         backdrops = screens.map { screen in
-            let panel = BackdropPanel(frame: screen.frame, appearance: appearance)
+            let panel = BackdropPanel(frame: screen.frame)
             panel.orderFrontRegardless()
             return panel
         }
+    }
+
+    /// Centre the card on the app's main window, kept inside that screen's visible area.
+    private static func cardAnchor(_ frames: [CGRect], _ screens: [NSScreen]) -> CGRect {
+        guard let main = frames.first,
+              let screen = screens.first(where: { $0.frame.intersects(main) }) else {
+            return (NSScreen.main ?? screens[0]).visibleFrame
+        }
+        let area = main.intersection(screen.visibleFrame)
+        return area.width >= LockCardPanel.size.width && area.height >= LockCardPanel.size.height ? area : screen.visibleFrame
     }
 
     private static func icon(for bundleIdentifier: String) -> NSImage? {
@@ -101,29 +125,12 @@ final class PrivacyShieldService {
 // MARK: - Panels
 
 private final class BackdropPanel: NSPanel {
-    init(frame: CGRect, appearance: PrivacyMode) {
+    init(frame: CGRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = .screenSaver
+        level = NSWindow.Level(rawValue: 999)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        isOpaque = appearance == .maximum
-        backgroundColor = appearance == .maximum ? NSColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1) : .clear
-        if appearance == .balanced {
-            // The veil: window-server blur of whatever is behind, with a cool tint.
-            // NSVisualEffectView blurs in the window server, which is cheaper and
-            // steadier across Space switches than a SwiftUI material.
-            let veil = NSVisualEffectView(frame: CGRect(origin: .zero, size: frame.size))
-            veil.material = .fullScreenUI
-            veil.blendingMode = .behindWindow
-            veil.state = .active
-            veil.autoresizingMask = [.width, .height]
-            let tint = NSView(frame: veil.bounds)
-            tint.wantsLayer = true
-            tint.layer?.backgroundColor = NSColor(red: 0.04, green: 0.09, blue: 0.16, alpha: 0.42).cgColor
-            tint.autoresizingMask = [.width, .height]
-            veil.addSubview(tint)
-            contentView = veil
-        }
-        hasShadow = false
+        isOpaque = true
+        backgroundColor = NSColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1)
         ignoresMouseEvents = false          // swallow clicks so nothing underneath activates
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
@@ -152,10 +159,12 @@ private final class LockCardPanel: NSPanel {
          onRetry: @escaping () -> Void, onUsePassword: @escaping () -> Void, onNotNow: @escaping () -> Void) {
         let frame = CGRect(x: screenFrame.midX - Self.size.width / 2, y: screenFrame.midY - Self.size.height / 2,
                            width: Self.size.width, height: Self.size.height)
-        // Not a non-activating panel: CahVeil must become the active app so the
-        // keyboard and menu bar belong to it while the protected app is locked.
-        super.init(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        // Non-activating, so taking key focus never starts an activation tug-of-war.
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        becomesKeyOnlyIfNeeded = false
+        // Below the system Touch ID / password dialog (level 1000), above everything else we draw.
+        level = .popUpMenu
+        // On every Space, so switching Spaces or full-screen apps never leaves it behind.
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
@@ -164,21 +173,40 @@ private final class LockCardPanel: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
         sharingType = .none
-        contentView = NSHostingView(rootView: LockCardView(model: model, onRetry: onRetry,
-                                                           onUsePassword: onUsePassword, onNotNow: onNotNow))
+        let container = NSView(frame: CGRect(origin: .zero, size: Self.size))
+        let host = NSHostingView(rootView: LockCardView(model: model, onRetry: onRetry,
+                                                        onUsePassword: onUsePassword, onNotNow: onNotNow))
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        // Plain AppKit slot for the embedded Touch ID view, so it exists the moment
+        // authentication starts (SwiftUI would create it a layout pass later).
+        authSlot.frame = CGRect(x: (Self.size.width - Self.authSlotSize) / 2, y: Self.authSlotBottom,
+                                width: Self.authSlotSize, height: Self.authSlotSize)
+        container.addSubview(authSlot)
+        contentView = container
+    }
+
+    static let authSlotSize: CGFloat = 64
+    /// Distance from the card's bottom edge; matches the space LockCardView leaves.
+    static let authSlotBottom: CGFloat = 104
+    private let authSlot = NSView()
+
+    func setAuthenticationContext(_ context: LAContext?) {
+        authSlot.subviews.forEach { $0.removeFromSuperview() }
+        guard let context else { return }
+        let view = LAAuthenticationView(context: context, controlSize: .large)
+        view.frame = authSlot.bounds
+        view.autoresizingMask = [.width, .height]
+        authSlot.addSubview(view)
+        orderFrontRegardless()
+        contentView?.layoutSubtreeIfNeeded()
+        displayIfNeeded()
     }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     // Escape must not dismiss the card (B-13): swallow cancelOperation.
     override func cancelOperation(_ sender: Any?) {}
-}
-
-private struct EmbeddedTouchIDView: NSViewRepresentable {
-    let context: LAContext
-    func makeNSView(context: Context) -> LAAuthenticationView {
-        LAAuthenticationView(context: self.context, controlSize: .large)
-    }
-    func updateNSView(_ nsView: LAAuthenticationView, context: Context) {}
 }
 
 private struct LockCardView: View {
@@ -208,10 +236,12 @@ private struct LockCardView: View {
                 .frame(height: 34)
                 .padding(.horizontal, 30)
                 .padding(.top, 4)
-            Spacer(minLength: 8)
-            authArea.frame(height: 76)
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             actions.padding(.bottom, 22)
+        }
+        // Fixed position: the AppKit Touch ID slot (LockCardPanel.authSlotBottom) lines up with it.
+        .overlay(alignment: .bottom) {
+            authArea.frame(height: 76).padding(.bottom, 98)
         }
         .frame(width: LockCardPanel.size.width, height: LockCardPanel.size.height)
         .background(
@@ -254,10 +284,8 @@ private struct LockCardView: View {
 
     @ViewBuilder
     private var authArea: some View {
-        if model.status == .authenticating, let context = model.authContext {
-            EmbeddedTouchIDView(context: context)
-                .id(model.contextID)
-                .frame(width: 64, height: 64)
+        if model.status == .authenticating, model.authContext != nil {
+            Color.clear.frame(width: 64, height: 64) // the AppKit Touch ID slot sits here
         } else if model.status == .authenticating {
             ProgressView().controlSize(.small)
         } else {
