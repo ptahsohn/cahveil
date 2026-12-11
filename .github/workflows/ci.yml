@@ -1,0 +1,58 @@
+name: CI
+
+# Builds CahVeil and runs the unit tests on a macOS runner for every pull request
+# and every push to main. The lock smoke test (scripts/smoke-test.sh) is not run
+# here: it needs a logged-in desktop with Accessibility granted, which a CI runner
+# does not have, so it stays a manual check on the Mac.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Show toolchain
+        run: xcodebuild -version
+
+      # Ad-hoc signing, as in scripts/smoke-test.sh. Hardened runtime is turned off
+      # for the test build only, so the ad-hoc signed test bundle can load into the
+      # ad-hoc signed host app (library validation needs a shared team ID).
+      - name: Build and run unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project CahVeil.xcodeproj \
+            -scheme CahVeil \
+            -destination 'platform=macOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+            ENABLE_HARDENED_RUNTIME=NO \
+            | tee build/xcodebuild-test.log
+
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-test-log
+          path: build/xcodebuild-test.log
+          if-no-files-found: ignore
