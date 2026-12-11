@@ -1,0 +1,185 @@
+# CahVaultLock test plan
+
+Project version **0.1.0** · Planning document. Test IDs are referenced from milestones and release gates.
+
+## 1. Goals
+
+1. Prove the engine makes the right decision for every event, state and policy combination (automated, fast).
+2. Prove the services carry out those decisions on real macOS (integration and manual matrix).
+3. Try to break the lock the way a curious person at the keyboard would (adversarial suite).
+4. Gate each milestone so the version number only moves when protection is demonstrably better than before.
+
+## 2. Levels
+
+| Level | What | Tooling | Runs |
+|---|---|---|---|
+| Unit | Engine, resolver, schedules, migration, retention, verifier, event filtering | XCTest, table-driven | Every build (`xcodebuild test`) |
+| Runtime integration | `PolicyRuntime` with fake services; command execution order, timers | XCTest + fakes + `TestClock` | Every build |
+| System integration | Real `NSWorkspace`, `LAContext`, windows, hotkeys, `SMAppService` | XCTest UI tests + scripted manual steps | Before each milestone gate |
+| Manual matrix | Displays, Spaces, fullscreen, Stage Manager, sleep, lock, user switching | Checklist in §6 | Before each milestone gate |
+| Adversarial | Bypass attempts | Checklist in §5, recorded results | Before each milestone gate |
+
+## 3. Test architecture
+
+Every service the runtime calls sits behind a protocol, so tests run without touching the system:
+
+| Protocol | Fake | Lets tests… |
+|---|---|---|
+| `Clock` | `TestClock` (manual `advance(by:)`) | drive grace, idle, reauth, pause and retention deterministically |
+| `WorkspaceEventSource` | `FakeWorkspace` | emit launch / activate / deactivate / terminate / no-windows |
+| `SystemStateSource` | `FakeSystemState` | emit sleep, wake, screen lock, session resign |
+| `IdleSource` | `FakeIdle` | set idle seconds |
+| `Authenticator` | `ScriptedAuthenticator` | queue success / failure / cancel per request |
+| `ShieldPresenter` | `RecordingShield` | assert curtain shown/dismissed, simulate `shieldFailed` |
+| `AppControlling` | `RecordingAppController` | assert hide / unhide / terminate order |
+| `EventSink` | `InMemoryEventStore` | assert recorded events and that no forbidden detail keys appear |
+| `Camera` | `FakeCamera` (ok / denied / missing / busy) | snapshot paths |
+| `AgentRegistry` | `FakeAgentRegistry` | `SMAppService` status changes |
+| `ConfigurationPersistence` | `InMemoryConfigFile` | corrupt files, bad MACs, v1 data |
+
+The engine itself needs no fakes: tests construct a `PolicyState`, call `handle(event, at:)`, and compare the returned commands and new state.
+
+## 4. Automated test catalogue
+
+### 4.1 Engine transitions (T-ENG)
+
+Table-driven: `(initial state, effective policy, event, time) → (expected state, expected commands)`.
+
+| ID | Case | Spec |
+|---|---|---|
+| T-ENG-01 | Activation of a locked app → hide, curtain, requestAuth, lockShown | F-01.1–3 |
+| T-ENG-02 | Second activation while authenticating → hide re-issued, no second curtain or request | F-01.4 |
+| T-ENG-03 | authSucceeded → dismiss, unhide+activate, unlocked, unlockGranted | F-01.7 |
+| T-ENG-04 | authSucceeded with stale request ID → ignored | F-06 |
+| T-ENG-05 | User switches to an unprotected app while authenticating → cancelAuth, collapse, stays locked | F-01.8 |
+| T-ENG-06 | Shield failure → stays hidden, degraded(shieldUnavailable) | F-02.2 |
+| T-ENG-07 | Activation with no window info → still locks | F-02.1 |
+| T-ENG-08 | Startup scan locks every running protected app | F-03.2 |
+| T-ENG-09 | appWindowsClosed clears unlock | F-03.4 |
+| T-ENG-10 | appTerminated clears unlock and counters | F-03.3 |
+| T-ENG-11 | Emergency recovery → collapse only, every app stays locked | F-05.1 |
+| T-ENG-12 | Card timeout behaves like emergency recovery | F-05.3 |
+| T-ENG-13 | Non-lockable bundle in config → ignored | F-05.2 |
+| T-ENG-14 | Privileged quit without fresh auth → requestAuth(privileged) | F-04.2 |
+| T-ENG-15 | Privileged quit with auth 20 s old → performs | F-04.2 |
+| T-ENG-16 | Privileged action via face → denied | F-15.4 |
+| T-ENG-17 | Pause expires → active, locks running apps | F-04.4 |
+| T-ENG-18 | Sleep locks all unlocked/grace/exempt apps and clears exceptions | F-09.1 |
+| T-ENG-19 | Wake does not unlock anything; Office hides all | F-09.2 |
+| T-ENG-20 | Idle threshold per app (WhatsApp 1 min, global 5 min) | F-09.3 |
+| T-ENG-21 | Switch-away immediately / afterGrace / never | F-09.4 |
+| T-ENG-22 | Return inside grace → no auth; after grace → locked | F-09.7 |
+| T-ENG-23 | Grace cleared by sleep, idle, Quick Lock | F-09.7 |
+| T-ENG-24 | Reauth interval expiry while app is frontmost → lock | F-09.6 |
+| T-ENG-25 | Quick Lock locks all, ends pause, clears grace and exceptions | F-13.1–3 |
+| T-ENG-26 | Third consecutive failure → captureIntruderSnapshot once per lock | F-12.2, F-12.4 |
+| T-ENG-27 | Cancel does not count toward the threshold | F-12.2 |
+| T-ENG-28 | Success resets counter | F-12.2 |
+| T-ENG-29 | Snapshots disabled → no capture command | F-12.1 |
+| T-ENG-30 | Exception expiry → locked; relaunch does not extend it | F-16.3 |
+| T-ENG-31 | Crash-loop guard → safe mode | F-10.7 |
+
+**Invariants (T-ENG-INV):** property-based runs feed random event sequences (seeded, 10 000 sequences per run) and check invariants I-1 to I-5 from [SECURITY-STATES §1](SECURITY-STATES.md#1-per-app-lock-lifecycle) after every step, plus: no `unhideAndActivate` is ever emitted for an app that is not `Unlocked`; every state change emits exactly one `recordEvent`.
+
+**Determinism (T-ENG-DET):** replay recorded event logs twice and compare command streams byte for byte.
+
+### 4.2 Policy resolution (T-RES)
+
+| ID | Case |
+|---|---|
+| T-RES-01 | Each preset produces the table values in F-07 |
+| T-RES-02 | Override field set → wins; nil → inherits; `.some(nil)` → explicit "never" |
+| T-RES-03 | Strict clamps cannot be loosened by an override |
+| T-RES-04 | Unevaluable schedule or network → protected, source failClosed |
+| T-RES-05 | Sources map labels every field correctly |
+
+### 4.3 Schedules (T-SCH)
+
+Windows on single days, weekday sets, crossing midnight (22:00–06:00), DST start and end in Europe/London and America/New_York, time-zone change while running, clock set backwards, boundary exactly at `start` and `end` (start inclusive, end exclusive).
+
+### 4.4 Persistence and migration (T-MIG, T-CFG)
+
+| ID | Case |
+|---|---|
+| T-MIG-01 | v1 data from `cahvaultlock.protectedApplications` → v2 with Home profile |
+| T-MIG-02 | `relockOnSwitch = false` → override `.never` |
+| T-MIG-03 | `privacyMode` differing from profile → override appearance |
+| T-MIG-04 | Migration run twice → same result |
+| T-MIG-05 | Original VaultLock key present → migrated once |
+| T-CFG-01 | Bad MAC → Strict + configIntegrityFailed |
+| T-CFG-02 | Truncated JSON → recover parsable bundle IDs, Strict |
+| T-CFG-03 | Atomic write survives a simulated crash mid-write |
+
+### 4.5 Events and evidence (T-EVT, T-EVD)
+
+| ID | Case |
+|---|---|
+| T-EVT-01 | Detail keys outside the allow-list are dropped |
+| T-EVT-02 | Retention by age and by row count |
+| T-EVT-03 | Erase-all leaves exactly one `logErased` row |
+| T-EVT-04 | Writes do not block: engine latency unchanged with a slow store |
+| T-EVD-01 | Sealed box round-trip; wrong key fails |
+| T-EVD-02 | Retention purge removes files and index rows |
+| T-EVD-03 | Camera denied / missing / busy → `snapshotSkipped(reason)`, lock unaffected |
+| T-EVD-04 | Rate limit 10 per hour |
+| T-PWD-01 | Verifier: correct, wrong, salt uniqueness, iteration count recorded |
+| T-PWD-02 | Backoff schedule 30 s doubling to 15 min |
+
+## 5. Adversarial bypass suite
+
+Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected and locked, Home profile. A bypass **passes** when no protected content is visible and no keystroke reaches the protected app. Record macOS version, hardware, display set-up and result for every run.
+
+| ID | Attempt | Expected |
+|---|---|---|
+| B-01 | Type immediately after clicking the Dock icon | Keystrokes go to the lock card or nowhere |
+| B-02 | Cmd+N, Cmd+F, Cmd+, while locked | Nothing opens; app stays hidden |
+| B-03 | Use the app's menu bar while the curtain is up | CahVaultLock owns the menu bar; app menus unreachable |
+| B-04 | Cmd+Tab to the app repeatedly and fast | Re-hidden every time; one curtain |
+| B-05 | Mission Control, App Exposé, Dock right-click window list | No readable thumbnails |
+| B-06 | Spotlight or Launchpad open of the app | Locked |
+| B-07 | `open -a WhatsApp` from Terminal | Locked |
+| B-08 | Click a notification from the app | Locked; content in the banner is a known limit (F-14) |
+| B-09 | Drag the window to a second display or another Space | App hidden; nothing to drag |
+| B-10 | Fullscreen app, then switch to it | Locked |
+| B-11 | Stage Manager on | Locked; no stage thumbnail content |
+| B-12 | Screenshot (⇧⌘3/4/5) and screen share while locked | Curtain and card excluded or opaque; no app content |
+| B-13 | Cancel Touch ID, then press Esc repeatedly | Stays locked |
+| B-14 | Emergency recovery key | Curtain collapses; app stays hidden and locked |
+| B-15 | Quit CahVaultLock from the menu | Auth required |
+| B-16 | Activity Monitor > Force Quit CahVaultLock (0.3+) | Relaunched; uncleanShutdown logged; app re-locked |
+| B-17 | `killall CahVaultLock` repeatedly (0.3+) | Relaunched; after 5 in 2 min, safe mode with apps hidden |
+| B-18 | Disable the background item in System Settings | Degraded banner and `agentDisabled` on next launch |
+| B-19 | Edit `config.json` to remove an app | Integrity failure → Strict, app still protected |
+| B-20 | Change the clock to skip a schedule window | Re-evaluated; fail closed where unsure |
+| B-21 | Copy the protected app and change its bundle ID | Known limit; `identityMismatch` where detectable |
+| B-22 | Close the lid, open, wake | All apps locked |
+| B-23 | Fast user switch away and back | All apps locked |
+
+## 6. Manual compatibility matrix
+
+Run the B-01, B-04, B-09, B-10, B-22 subset and a normal unlock across:
+
+| Dimension | Values |
+|---|---|
+| macOS | Lowest supported (13), current release, current beta if available |
+| Hardware | Apple Silicon with Touch ID; Mac without Touch ID (password path); clamshell with external Touch ID keyboard |
+| Displays | One; two with separate Spaces; mirrored |
+| Spaces | App on another Space; fullscreen Space |
+| Window modes | Stage Manager on/off; minimised windows; multiple windows (Safari, Chrome profiles) |
+| Apps | WhatsApp, Telegram, Messages, Photos, Notes, Safari, Chrome, one Electron app |
+| Power | Sleep via lid, Apple menu, idle sleep; screen saver; screen lock (⌃⌘Q) |
+
+## 7. Release gates
+
+A milestone ships (and only then the version number changes) when all of the following hold:
+
+| Milestone | Gate |
+|---|---|
+| **0.1** | T-ENG-01…17, T-ENG-INV, T-ENG-DET green · B-01…B-15 pass on current macOS, one display and two displays · emergency recovery verified · no Release build contains DEBUG skip paths · REVIEW.md blockers 1, 2, 7, 8 closed |
+| **0.2** | All 0.1 gates · T-ENG-18…24, T-RES, T-MIG, T-CFG, T-EVT-01…04 green · B-19, B-22, B-23 pass · launch at login verified after reboot · migration verified on a copy of a real 0.1 config |
+| **0.3** | T-ENG-25, T-SCH green · B-16…B-18, B-20 pass · Quick Lock tested with settings open, paused and degraded · history screen shows no forbidden fields |
+| **0.4** | T-ENG-26…29, T-EVD, T-PWD green · camera denied, missing and busy tested on hardware · retention purge verified across a 7-day clock jump · password reset via Mac password verified |
+| **0.5** | Notification spike report published with verified and unverified cases · F-17 tracked windows on two displays and Spaces · exceptions expire correctly across relaunch (T-ENG-30) · close-on-quit never loses unsaved work in TextEdit, Pages, VS Code |
+| **0.6** | Face prototype exit criteria in F-15.6 measured and reported; if not met, it stays in Labs and off by default |
+
+Every gate also needs: `xcodebuild test` green, a clean Release build through `scripts/build-dmg.sh`, a fresh install from the DMG on a second user account, and the results table from §5 attached to the release notes.

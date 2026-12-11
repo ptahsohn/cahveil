@@ -1,0 +1,49 @@
+name: CahVaultLock
+options:
+  bundleIdPrefix: com.cahvaultlock
+  deploymentTarget:
+    macOS: "13.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: 5.9
+    MACOSX_DEPLOYMENT_TARGET: 13.0
+    PRODUCT_NAME: CahVaultLock
+    PRODUCT_BUNDLE_IDENTIFIER: com.cahvaultlock.app
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    INFOPLIST_KEY_LSUIElement: YES
+    INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright © 2026 CahVaultLock contributors"
+targets:
+  CahVaultLock:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/CahVaultLock
+      - path: Resources/Assets.xcassets
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Resources/CahVaultLock.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_STRICT_CONCURRENCY: minimal
+    info:
+      path: Resources/Info.plist
+      properties:
+        NSAccessibilityUsageDescription: CahVaultLock uses Accessibility access to identify and protect selected application windows.
+        LSUIElement: true
+        CFBundleDisplayName: CahVaultLock
+        CFBundleName: CahVaultLock
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+  CahVaultLockTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/CahVaultLockTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cahvaultlock.app.tests
+    dependencies:
+      - target: CahVaultLock
