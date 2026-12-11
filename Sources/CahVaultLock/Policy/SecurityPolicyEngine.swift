@@ -1,0 +1,353 @@
+import Foundation
+
+/// Applications that can never be protected (FEATURE-SPECS F-05.2). Locking any of
+/// these could leave the user unable to recover the Mac.
+enum NonLockableApps {
+    static let bundleIdentifiers: Set<String> = [
+        "com.apple.finder",
+        "com.apple.systempreferences",
+        "com.apple.Settings",
+        "com.apple.Terminal",
+        "com.apple.ActivityMonitor",
+        "com.apple.Console",
+        "com.apple.keychainaccess",
+        "com.apple.loginwindow",
+        "com.apple.SecurityAgent",
+        "com.apple.coreautha",
+        "com.cahvaultlock.app",
+    ]
+
+    static func contains(_ bundleIdentifier: String) -> Bool {
+        bundleIdentifiers.contains(bundleIdentifier)
+    }
+}
+
+struct PolicyState: Equatable, Sendable {
+    var mode: ProtectionMode = .active
+    var policies: [String: AppPolicy] = [:]
+    var apps: [String: AppRuntime] = [:]
+    /// The app whose lock curtain is currently on screen, if any. At most one.
+    var curtainApp: String?
+    var curtainShownAt: Date?
+    var pendingPrivileged: [UUID: PrivilegedAction] = [:]
+    var lastTrustedAuthAt: Date?
+    var degraded: DegradedReason?
+}
+
+/// The single decision-maker (ARCHITECTURE §3). `handle` is pure: it reads only its
+/// arguments and its own state, performs no I/O, and returns the commands the runtime
+/// must execute in order. Identifiers come from an injected generator so tests can
+/// replay sequences deterministically.
+struct SecurityPolicyEngine {
+    static let privilegedAuthFreshness: TimeInterval = 30
+    static let lockCardTimeout: TimeInterval = 60
+    /// Hiding the protected app makes macOS activate whichever app was in front
+    /// before it. Activations this soon after the curtain appears are treated as
+    /// that side effect, not as the user switching away.
+    static let curtainSettleInterval: TimeInterval = 1.0
+
+    private(set) var state: PolicyState
+    private let makeID: () -> UUID
+
+    init(state: PolicyState = PolicyState(), makeID: @escaping () -> UUID = UUID.init) {
+        self.state = state
+        self.makeID = makeID
+    }
+
+    var isPaused: Bool {
+        if case .paused = state.mode { return true }
+        return false
+    }
+
+    func lockState(of bundleIdentifier: String) -> AppLockState? {
+        state.apps[bundleIdentifier]?.lock
+    }
+
+    mutating func handle(_ event: PolicyEvent, at now: Date) -> [PolicyCommand] {
+        var out: [PolicyCommand] = []
+        switch event {
+        case .configurationChanged(let policies):
+            configure(policies, &out)
+        case .startupScan(let refs):
+            for ref in refs where isProtected(ref.bundleIdentifier) {
+                if let existing = state.apps[ref.bundleIdentifier], existing.ref.pid == ref.pid { continue }
+                track(ref, lock: .locked)
+                guard !isPaused else { continue }
+                out.append(.hideApp(ref))
+                out.append(.record(.init(.startupScanLocked, ref.bundleIdentifier)))
+            }
+        case .appLaunched(let ref):
+            guard isProtected(ref.bundleIdentifier) else { break }
+            // The launch notification can arrive after the first activation; never
+            // reset a lock that is already in progress for the same process.
+            if state.apps[ref.bundleIdentifier]?.ref.pid == ref.pid { break }
+            track(ref, lock: .locked)
+            guard !isPaused else { break }
+            out.append(.hideApp(ref))
+            out.append(.record(.init(.appLaunchedProtected, ref.bundleIdentifier)))
+        case .appActivated(let ref):
+            activated(ref, now, &out)
+        case .appDeactivated(let ref):
+            deactivated(ref, &out)
+        case .appTerminated(let id):
+            if state.curtainApp == id { collapseCurtain(&out) }
+            if case .unlocked = state.apps[id]?.lock {
+                out.append(.record(.init(.unlockClearedOnQuit, id)))
+            }
+            state.apps[id] = nil
+        case .appWindowsClosed(let id):
+            if case .unlocked = state.apps[id]?.lock {
+                state.apps[id]?.lock = .locked
+                out.append(.record(.init(.unlockClearedOnQuit, id, ["reason": "windowsClosed"])))
+            }
+        case .unlockRequested(let id):
+            guard !isPaused, state.curtainApp == id, let app = state.apps[id], app.lock == .locked else { break }
+            beginAuthentication(for: app.ref, now, &out)
+        case .authCompleted(let requestID, let outcome):
+            authCompleted(requestID, outcome, now, &out)
+        case .emergencyRecoveryRequested:
+            out.append(.record(.init(.emergencyRecoveryUsed, state.curtainApp)))
+            collapseCurtain(&out)
+        case .lockCardDismissed:
+            if let id = state.curtainApp { out.append(.record(.init(.lockAbandoned, id, ["reason": "dismissed"]))) }
+            collapseCurtain(&out)
+        case .privilegedActionRequested(let action):
+            if let last = state.lastTrustedAuthAt, now.timeIntervalSince(last) <= Self.privilegedAuthFreshness, now >= last {
+                out.append(.record(.init(.privilegedActionAuthorised, nil, ["action": action.logName, "freshAuth": "reused"])))
+                perform(action, now, &out)
+            } else {
+                let requestID = makeID()
+                state.pendingPrivileged[requestID] = action
+                out.append(.requestAuthentication(requestID: requestID, purpose: .privileged(action), reason: action.authReason))
+            }
+        case .timerFired(.pauseEnd):
+            if case .paused(let until?) = state.mode, until <= now { resume(&out) }
+        case .timerFired(.cardTimeout):
+            if let id = state.curtainApp {
+                out.append(.record(.init(.lockCardTimedOut, id)))
+                collapseCurtain(&out)
+            }
+        case .shieldFailed(let id):
+            state.degraded = .shieldUnavailable
+            out.append(.setDegraded(.shieldUnavailable))
+            out.append(.record(.init(.degradedEntered, id, ["reason": DegradedReason.shieldUnavailable.rawValue])))
+            if let ref = state.apps[id]?.ref { out.append(.hideApp(ref)) }
+        }
+        return out
+    }
+
+    // MARK: - Event handlers
+
+    private mutating func configure(_ policies: [AppPolicy], _ out: inout [PolicyCommand]) {
+        var next: [String: AppPolicy] = [:]
+        for policy in policies {
+            if NonLockableApps.contains(policy.bundleIdentifier) {
+                out.append(.record(.init(.nonLockableIgnored, policy.bundleIdentifier)))
+                continue
+            }
+            next[policy.bundleIdentifier] = policy
+        }
+        state.policies = next
+        for id in state.apps.keys where next[id] == nil {
+            if state.curtainApp == id { collapseCurtain(&out) }
+            state.apps[id] = nil
+        }
+    }
+
+    private mutating func activated(_ ref: AppRef, _ now: Date, _ out: inout [PolicyCommand]) {
+        let id = ref.bundleIdentifier
+        guard isProtected(id) else {
+            // Switching to another real app abandons the lock card; the protected app
+            // stays hidden and locked (F-01.8). Background agents such as the Touch ID
+            // dialog host are not "regular" and are ignored.
+            if ref.isRegular, let curtain = state.curtainApp {
+                if let shown = state.curtainShownAt, now.timeIntervalSince(shown) < Self.curtainSettleInterval, now >= shown {
+                    out.append(.focusLockCard)
+                    return
+                }
+                out.append(.record(.init(.lockAbandoned, curtain, ["reason": "switchedAway"])))
+                collapseCurtain(&out)
+            }
+            return
+        }
+        if state.apps[id] == nil || state.apps[id]?.ref.pid != ref.pid {
+            track(ref, lock: .locked)
+        } else {
+            state.apps[id]?.ref = ref
+        }
+        guard !isPaused, let app = state.apps[id] else { return }
+
+        switch app.lock {
+        case .unlocked:
+            if let other = state.curtainApp, other != id { collapseCurtain(&out) }
+        case .authenticating:
+            out.append(.hideApp(ref))
+            out.append(.record(.init(.lockReasserted, id)))
+        case .locked:
+            if state.curtainApp == id {
+                out.append(.hideApp(ref))
+                out.append(.record(.init(.lockReasserted, id)))
+            } else {
+                if state.curtainApp != nil { collapseCurtain(&out) }
+                out.append(.hideApp(ref))
+                out.append(.presentCurtain(ref, appearance: state.policies[id]?.appearance ?? .balanced))
+                state.curtainApp = id
+                state.curtainShownAt = now
+                out.append(.record(.init(.lockShown, id)))
+                beginAuthentication(for: ref, now, &out)
+            }
+        }
+    }
+
+    private mutating func deactivated(_ ref: AppRef, _ out: inout [PolicyCommand]) {
+        let id = ref.bundleIdentifier
+        guard !isPaused, let policy = state.policies[id], let app = state.apps[id],
+              case .unlocked = app.lock, policy.relockOnSwitch else { return }
+        state.apps[id]?.lock = .locked
+        out.append(.hideApp(app.ref))
+        out.append(.record(.init(.relockOnSwitch, id)))
+    }
+
+    private mutating func authCompleted(_ requestID: UUID, _ outcome: AuthOutcome, _ now: Date, _ out: inout [PolicyCommand]) {
+        if let action = state.pendingPrivileged.removeValue(forKey: requestID) {
+            if outcome == .success {
+                state.lastTrustedAuthAt = now
+                out.append(.record(.init(.privilegedActionAuthorised, nil, ["action": action.logName])))
+                perform(action, now, &out)
+            } else {
+                out.append(.record(.init(.privilegedActionDenied, nil, ["action": action.logName, "outcome": "\(outcome)"])))
+            }
+            return
+        }
+        guard let entry = state.apps.first(where: { $0.value.lock == .authenticating(requestID: requestID) }) else {
+            return // stale or cancelled request
+        }
+        let id = entry.key, app = entry.value
+        switch outcome {
+        case .success:
+            state.apps[id]?.lock = .unlocked(at: now)
+            state.apps[id]?.consecutiveFailures = 0
+            state.lastTrustedAuthAt = now
+            if state.curtainApp == id {
+                out.append(.dismissCurtain)
+                out.append(.cancelTimer(.cardTimeout))
+                state.curtainApp = nil
+                state.curtainShownAt = nil
+            }
+            out.append(.unhideAndActivate(app.ref))
+            out.append(.record(.init(.authSucceeded, id)))
+            out.append(.record(.init(.unlockGranted, id)))
+        case .failed:
+            let failures = app.consecutiveFailures + 1
+            state.apps[id]?.consecutiveFailures = failures
+            state.apps[id]?.lock = .locked
+            if state.curtainApp == id {
+                out.append(.updateCard(.failed(attempts: failures)))
+                out.append(.scheduleTimer(.cardTimeout, at: now.addingTimeInterval(Self.lockCardTimeout)))
+            }
+            out.append(.record(.init(.authFailed, id, ["failureCount": "\(failures)"])))
+        case .cancelled:
+            state.apps[id]?.lock = .locked
+            if state.curtainApp == id {
+                out.append(.updateCard(.cancelled))
+                out.append(.scheduleTimer(.cardTimeout, at: now.addingTimeInterval(Self.lockCardTimeout)))
+            }
+            out.append(.record(.init(.authCancelled, id)))
+        }
+    }
+
+    private mutating func perform(_ action: PrivilegedAction, _ now: Date, _ out: inout [PolicyCommand]) {
+        switch action {
+        case .pause(let duration):
+            collapseCurtain(&out)
+            let until: Date?
+            switch duration {
+            case .minutes(let minutes): until = now.addingTimeInterval(TimeInterval(minutes * 60))
+            case .untilNextLogin: until = nil
+            }
+            state.mode = .paused(until: until)
+            out.append(.persistMode(state.mode))
+            if let until { out.append(.scheduleTimer(.pauseEnd, at: until)) }
+            out.append(.record(.init(.protectionPaused, nil, ["durationSeconds": until.map { "\(Int($0.timeIntervalSince(now)))" } ?? "untilLogin"])))
+        case .resume:
+            resume(&out)
+        case .delist(let id):
+            out.append(.record(.init(.appDelisted, id)))
+        case .editSettings, .quit:
+            break
+        }
+        out.append(.performPrivilegedAction(action))
+    }
+
+    // MARK: - Helpers
+
+    private func isProtected(_ bundleIdentifier: String) -> Bool {
+        state.policies[bundleIdentifier] != nil && !NonLockableApps.contains(bundleIdentifier)
+    }
+
+    private mutating func track(_ ref: AppRef, lock: AppLockState) {
+        state.apps[ref.bundleIdentifier] = AppRuntime(ref: ref, lock: lock)
+    }
+
+    private mutating func beginAuthentication(for ref: AppRef, _ now: Date, _ out: inout [PolicyCommand]) {
+        let requestID = makeID()
+        state.apps[ref.bundleIdentifier]?.lock = .authenticating(requestID: requestID)
+        out.append(.updateCard(.authenticating))
+        out.append(.requestAuthentication(requestID: requestID,
+                                          purpose: .unlockApp(bundleIdentifier: ref.bundleIdentifier),
+                                          reason: "unlock \(ref.displayName)"))
+        out.append(.scheduleTimer(.cardTimeout, at: now.addingTimeInterval(Self.lockCardTimeout)))
+    }
+
+    /// Removes the curtain without unlocking anything (F-05.1): any pending
+    /// authentication is cancelled and the app is hidden again.
+    private mutating func collapseCurtain(_ out: inout [PolicyCommand]) {
+        guard let id = state.curtainApp else { return }
+        if let app = state.apps[id] {
+            if case .authenticating(let requestID) = app.lock {
+                out.append(.cancelAuthentication(requestID: requestID))
+                state.apps[id]?.lock = .locked
+            }
+            out.append(.hideApp(app.ref))
+        }
+        out.append(.dismissCurtain)
+        out.append(.cancelTimer(.cardTimeout))
+        state.curtainApp = nil
+        state.curtainShownAt = nil
+    }
+
+    private mutating func resume(_ out: inout [PolicyCommand]) {
+        state.mode = .active
+        out.append(.persistMode(.active))
+        out.append(.cancelTimer(.pauseEnd))
+        // Anything used during the pause is locked again.
+        for id in state.apps.keys.sorted() {
+            guard let app = state.apps[id] else { continue }
+            state.apps[id]?.lock = .locked
+            out.append(.hideApp(app.ref))
+        }
+        out.append(.record(.init(.protectionResumed)))
+    }
+}
+
+extension PrivilegedAction {
+    var logName: String {
+        switch self {
+        case .quit: "quit"
+        case .pause: "pause"
+        case .resume: "resume"
+        case .delist: "delist"
+        case .editSettings: "editSettings"
+        }
+    }
+
+    var authReason: String {
+        switch self {
+        case .quit: "quit CahVaultLock"
+        case .pause: "pause CahVaultLock protection"
+        case .resume: "resume CahVaultLock protection"
+        case .delist: "remove an app from CahVaultLock protection"
+        case .editSettings: "change CahVaultLock security settings"
+        }
+    }
+}

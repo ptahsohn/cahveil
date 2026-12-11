@@ -45,5 +45,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cahvaultlock.app.tests
+        PRODUCT_NAME: CahVaultLockTests
     dependencies:
       - target: CahVaultLock

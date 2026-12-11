@@ -1,0 +1,257 @@
+import AppKit
+import Combine
+
+/// Thin, impure shell around the Security Policy Engine (ARCHITECTURE §3.1).
+/// It turns system activity into `PolicyEvent`s, feeds them to the engine one at a
+/// time, and executes the returned commands. It never decides anything itself.
+@MainActor
+final class PolicyRuntime: ObservableObject {
+    static let shared = PolicyRuntime()
+
+    @Published private(set) var mode: ProtectionMode = .active
+    @Published private(set) var degraded: DegradedReason?
+    @Published private(set) var settingsUnlockedUntil: Date?
+
+    /// Called once the engine has authorised a quit.
+    var onQuitAuthorised: (() -> Void)?
+
+    static let settingsSessionLength: TimeInterval = 5 * 60
+
+    private var engine: SecurityPolicyEngine
+    private let store: ProtectionStore
+    private let auth = AuthenticationService()
+    private let shield = PrivacyShieldService()
+    private var subscriptions = Set<AnyCancellable>()
+    private var timers: [TimerID: Timer] = [:]
+    private var settingsTimer: Timer?
+    private var queue: [PolicyEvent] = []
+    private var isProcessing = false
+    private var started = false
+    private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahvaultlock.app"
+
+    init(store: ProtectionStore? = nil) {
+        let store = store ?? .shared
+        self.store = store
+        let restored = store.loadMode()
+        engine = SecurityPolicyEngine(state: PolicyState(mode: restored))
+        mode = restored
+    }
+
+    var isSettingsUnlocked: Bool {
+        guard let until = settingsUnlockedUntil else { return false }
+        return until > Date()
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        guard !started else { return }
+        started = true
+        shield.onUnlock = { [weak self] in
+            guard let self, let id = self.engine.state.curtainApp else { return }
+            self.send(.unlockRequested(bundleIdentifier: id))
+        }
+        shield.onCancel = { [weak self] in self?.send(.lockCardDismissed) }
+        HotkeyService.shared.registerEmergencyRecovery { [weak self] in self?.send(.emergencyRecoveryRequested) }
+
+        observeWorkspace()
+        store.$applications
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.configurationDidChange() }
+            .store(in: &subscriptions)
+
+        if case .paused(let until?) = mode { schedule(.pauseEnd, at: until) }
+        configurationDidChange()
+    }
+
+    // MARK: Requests from the UI
+
+    func request(_ action: PrivilegedAction) { send(.privilegedActionRequested(action)) }
+
+    func endSettingsSession() {
+        settingsUnlockedUntil = nil
+        settingsTimer?.invalidate()
+    }
+
+    // MARK: Event pump
+
+    func send(_ event: PolicyEvent) {
+        queue.append(event)
+        guard !isProcessing else { return } // re-entrant sends run after the current event
+        isProcessing = true
+        defer { isProcessing = false }
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            let commands = engine.handle(next, at: Date())
+            #if DEBUG
+            debugTrace(next, commands)
+            #endif
+            commands.forEach(execute)
+            mode = engine.state.mode
+            degraded = engine.state.degraded
+        }
+    }
+
+    private func execute(_ command: PolicyCommand) {
+        switch command {
+        case .hideApp(let ref):
+            running(ref)?.hide()
+            verifyHidden(ref)
+        case .unhideAndActivate(let ref):
+            guard let app = running(ref) else { return }
+            app.unhide()
+            app.activate()
+        case .presentCurtain(let ref, let appearance):
+            if !shield.present(appName: ref.displayName, appearance: appearance) {
+                send(.shieldFailed(bundleIdentifier: ref.bundleIdentifier))
+            }
+        case .updateCard(let status):
+            shield.update(status)
+        case .dismissCurtain:
+            shield.dismiss()
+        case .focusLockCard:
+            shield.focus()
+        case .requestAuthentication(let requestID, _, let reason):
+            auth.authenticate(requestID: requestID, reason: reason) { [weak self] outcome in
+                self?.send(.authCompleted(requestID: requestID, outcome: outcome))
+            }
+        case .cancelAuthentication(let requestID):
+            auth.cancel(requestID: requestID)
+        case .performPrivilegedAction(let action):
+            perform(action)
+        case .scheduleTimer(let id, let date):
+            schedule(id, at: date)
+        case .cancelTimer(let id):
+            timers.removeValue(forKey: id)?.invalidate()
+        case .record(let event):
+            SecurityEventLog.record(event)
+        case .setDegraded:
+            break // published from engine state after each event
+        case .persistMode(let mode):
+            store.saveMode(mode)
+        }
+    }
+
+    private func perform(_ action: PrivilegedAction) {
+        switch action {
+        case .quit:
+            onQuitAuthorised?()
+        case .delist(let id):
+            store.remove(bundleIdentifier: id)
+        case .editSettings:
+            settingsUnlockedUntil = Date().addingTimeInterval(Self.settingsSessionLength)
+            settingsTimer?.invalidate()
+            settingsTimer = Timer.scheduledTimer(withTimeInterval: Self.settingsSessionLength, repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.endSettingsSession() }
+            }
+        case .pause, .resume:
+            break
+        }
+    }
+
+    private func schedule(_ id: TimerID, at date: Date) {
+        timers.removeValue(forKey: id)?.invalidate()
+        let timer = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.timers[id] = nil
+                self?.send(.timerFired(id))
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        timers[id] = timer
+    }
+
+    // MARK: Signals
+
+    private func configurationDidChange() {
+        send(.configurationChanged(store.policies))
+        let refs = NSWorkspace.shared.runningApplications.compactMap(makeRef)
+        send(.startupScan(refs))
+    }
+
+    private func observeWorkspace() {
+        let center = NSWorkspace.shared.notificationCenter
+        func apps(_ name: Notification.Name) -> AnyPublisher<NSRunningApplication, Never> {
+            center.publisher(for: name)
+                .compactMap { $0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication }
+                .eraseToAnyPublisher()
+        }
+        apps(NSWorkspace.didLaunchApplicationNotification)
+            .sink { [weak self] app in
+                guard let self, let ref = self.makeRef(app) else { return }
+                self.send(.appLaunched(ref))
+            }
+            .store(in: &subscriptions)
+        apps(NSWorkspace.didActivateApplicationNotification)
+            .sink { [weak self] app in
+                guard let self, let ref = self.makeRef(app) else { return }
+                self.send(.appActivated(ref))
+            }
+            .store(in: &subscriptions)
+        apps(NSWorkspace.didDeactivateApplicationNotification)
+            .sink { [weak self] app in
+                guard let self, let ref = self.makeRef(app) else { return }
+                self.send(.appDeactivated(ref))
+                self.checkWindowsClosed(app, ref)
+            }
+            .store(in: &subscriptions)
+        apps(NSWorkspace.didTerminateApplicationNotification)
+            .sink { [weak self] app in
+                guard let id = app.bundleIdentifier else { return }
+                self?.send(.appTerminated(bundleIdentifier: id))
+            }
+            .store(in: &subscriptions)
+    }
+
+    /// F-03.4: Messages, Mail and others keep running after Cmd+Q. If an unlocked
+    /// protected app is left visible with no windows, its unlock is cleared.
+    private func checkWindowsClosed(_ app: NSRunningApplication, _ ref: AppRef) {
+        guard case .unlocked = engine.lockState(of: ref.bundleIdentifier) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !app.isTerminated, !app.isHidden, !app.isActive,
+                  !WindowInspector.hasOnScreenWindows(pid: app.processIdentifier) else { return }
+            self.send(.appWindowsClosed(bundleIdentifier: ref.bundleIdentifier))
+        }
+    }
+
+    /// Some launch paths (`open -a`, Dock clicks during app launch) unhide the app
+    /// again right after we hide it. Re-check briefly and hide again while it is
+    /// still locked, so it never stays visible behind the curtain (F-01.4).
+    private func verifyHidden(_ ref: AppRef) {
+        for delay in [0.15, 0.5, 1.2] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, let app = self.running(ref), !app.isHidden else { return }
+                if case .unlocked = self.engine.lockState(of: ref.bundleIdentifier) { return }
+                guard self.engine.lockState(of: ref.bundleIdentifier) != nil, !self.engine.isPaused else { return }
+                app.hide()
+            }
+        }
+    }
+
+    private func makeRef(_ app: NSRunningApplication) -> AppRef? {
+        guard let id = app.bundleIdentifier, id != ownBundleID else { return nil }
+        return AppRef(bundleIdentifier: id, pid: app.processIdentifier,
+                      displayName: app.localizedName ?? id,
+                      isRegular: app.activationPolicy == .regular)
+    }
+
+    private func running(_ ref: AppRef) -> NSRunningApplication? {
+        if let app = NSRunningApplication(processIdentifier: ref.pid), !app.isTerminated { return app }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: ref.bundleIdentifier).first
+    }
+
+    #if DEBUG
+    /// Development aid: set CVL_TRACE_FILE to a path to append every event and the
+    /// commands it produced. Compiled out of Release builds.
+    private func debugTrace(_ event: PolicyEvent, _ commands: [PolicyCommand]) {
+        guard let path = ProcessInfo.processInfo.environment["CVL_TRACE_FILE"] else { return }
+        let line = "\(Date()) \(event)\n" + commands.map { "    -> \($0)\n" }.joined()
+        if let handle = FileHandle(forWritingAtPath: path) {
+            handle.seekToEndOfFile(); handle.write(Data(line.utf8)); try? handle.close()
+        } else {
+            FileManager.default.createFile(atPath: path, contents: Data(line.utf8))
+        }
+    }
+    #endif
+}

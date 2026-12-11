@@ -13,7 +13,8 @@ stateDiagram-v2
     Locked --> Authenticating: activation attempt / hide + curtain + requestAuth
     Authenticating --> Unlocked: authSucceeded / dismiss curtain, unhide, activate
     Authenticating --> Locked: authFailed / count failure, maybe snapshot
-    Authenticating --> Locked: authCancelled or user switched away / collapse curtain, stay hidden
+    Authenticating --> Locked: authCancelled / card offers retry, curtain stays
+    Authenticating --> Locked: user switched away, Not now or Esc / collapse curtain, stay hidden
     Authenticating --> Locked: emergencyRecovery or card timeout / collapse curtain, stay hidden
 
     Unlocked --> Grace: appDeactivated [rule afterGrace]
@@ -44,6 +45,7 @@ Invariants (tested in T-ENG-INV-*):
 - I-3 No transition out of `Locked` is caused by time passing alone, except `scheduleExited`.
 - I-4 Emergency recovery, card timeout and cancel never lead to `Unlocked`.
 - I-5 Sleep, screen lock and Quick Lock move every `Unlocked`, `Grace` and `Exempt` app to `Locked` in one event.
+- I-6 Hiding an app makes macOS activate the previously frontmost app. Activations within 1 s of the curtain appearing are treated as that side effect (the card is refocused), not as the user switching away. Found during 0.1 testing.
 
 ## 2. Global protection mode
 

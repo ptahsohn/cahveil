@@ -3,54 +3,18 @@ import AppKit
 
 struct SettingsRootView: View {
     @ObservedObject private var store = ProtectionStore.shared
+    @ObservedObject private var runtime = PolicyRuntime.shared
     @State private var discovered: [NSRunningApplication] = []
+
+    private var unlocked: Bool { runtime.settingsUnlockedUntil != nil }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Image(systemName: "lock.shield.fill").font(.system(size: 28)).foregroundStyle(.cyan)
-                VStack(alignment: .leading) {
-                    Text("CahVaultLock").font(.title2.bold())
-                    Text("Adaptive application privacy").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("Protection", isOn: $store.isProtectionEnabled).toggleStyle(.switch)
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            lockBanner
             Divider()
             Text("Protected applications").font(.headline)
-            if store.applications.isEmpty {
-                // ContentUnavailableView is macOS 14+; the app targets macOS 13.
-                VStack(spacing: 8) {
-                    Image(systemName: "lock.open").font(.system(size: 30)).foregroundStyle(.secondary)
-                    Text("No protected apps yet").font(.headline)
-                    Text("Add an open application to start protecting it.").font(.caption).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, minHeight: 150)
-            } else {
-                List {
-                    ForEach(store.applications) { app in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(app.displayName).fontWeight(.medium)
-                                Spacer()
-                                Button(role: .destructive) { store.remove(app) } label: {
-                                    Label("Delist", systemImage: "minus.circle")
-                                }
-                                .buttonStyle(.borderless)
-                                .help("Remove this app from CahVaultLock protection")
-                            }
-                            Picker("Privacy", selection: Binding(
-                                get: { app.privacyMode },
-                                set: { value in
-                                    guard let index = store.applications.firstIndex(where: { $0.id == app.id }) else { return }
-                                    store.applications[index].privacyMode = value
-                                })) {
-                                ForEach(PrivacyMode.allCases) { mode in Text(mode.title).tag(mode) }
-                            }.pickerStyle(.segmented)
-                            Text(app.privacyMode.subtitle).font(.caption).foregroundStyle(.secondary)
-                        }.padding(.vertical, 5)
-                    }
-                }.frame(minHeight: 120)
-            }
+            appList
             HStack {
                 Button("Refresh running apps") { refreshApps() }
                 Spacer()
@@ -59,28 +23,132 @@ struct SettingsRootView: View {
                         Button(app.localizedName ?? app.bundleIdentifier ?? "Application") { store.add(app) }
                     }
                 }
+                .frame(width: 180)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Menu-bar app", systemImage: "menubar.rectangle").font(.subheadline.weight(.semibold))
-                Text("CahVaultLock stays in the macOS menu bar. Use its menu to open Settings, pause protection or quit.")
-                Text("When quitting, CahVaultLock asks whether to keep all selected apps hidden. Choose Yes to hide them and quit; choose No to cancel quitting. To use an app normally without CahVaultLock, delist it here first.")
-                Text("Authentication currently uses Touch ID with your Mac login password as fallback. A separate CahVaultLock master password is planned for a later milestone.")
-            }
-            .font(.caption).foregroundStyle(.secondary)
+            footer
         }
-        .padding(22).frame(width: 620, height: 560)
+        .padding(22)
+        .frame(width: 620, height: 600)
         .onAppear(perform: refreshApps)
     }
+
+    private var header: some View {
+        HStack {
+            Image(systemName: "lock.shield.fill").font(.system(size: 28)).foregroundStyle(.cyan)
+            VStack(alignment: .leading) {
+                Text("CahVaultLock").font(.title2.bold())
+                Text(modeText).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if case .paused = runtime.mode {
+                Button("Resume Protection") { runtime.request(.resume) }
+            } else {
+                Menu("Pause…") {
+                    Button("For 15 Minutes") { runtime.request(.pause(.minutes(15))) }
+                    Button("For 1 Hour") { runtime.request(.pause(.minutes(60))) }
+                    Button("Until Next Login") { runtime.request(.pause(.untilNextLogin)) }
+                }
+                .frame(width: 110)
+            }
+        }
+    }
+
+    private var lockBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: unlocked ? "lock.open.fill" : "lock.fill")
+                .foregroundStyle(unlocked ? .orange : .secondary)
+            if let until = runtime.settingsUnlockedUntil {
+                Text("Settings unlocked until \(until.formatted(date: .omitted, time: .shortened)).")
+                Spacer()
+                Button("Lock Settings") { runtime.endSettingsSession() }
+            } else {
+                Text("Settings are locked. Adding apps is always allowed; loosening protection needs Touch ID or your password.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Unlock Settings…") { runtime.request(.editSettings) }
+            }
+        }
+        .font(.callout)
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder
+    private var appList: some View {
+        if store.applications.isEmpty {
+            // ContentUnavailableView is macOS 14+; the app targets macOS 13.
+            VStack(spacing: 8) {
+                Image(systemName: "lock.open").font(.system(size: 30)).foregroundStyle(.secondary)
+                Text("No protected apps yet").font(.headline)
+                Text("Add an open application to start protecting it.").font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 150)
+        } else {
+            List {
+                ForEach(store.applications) { app in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(app.displayName).fontWeight(.medium)
+                            Spacer()
+                            Toggle("Relock when switching away", isOn: Binding(
+                                get: { app.relockOnSwitch },
+                                set: { value in store.update(app.bundleIdentifier) { $0.relockOnSwitch = value } }))
+                                .toggleStyle(.checkbox)
+                                .disabled(!unlocked)
+                            Button(role: .destructive) { runtime.request(.delist(bundleIdentifier: app.bundleIdentifier)) } label: {
+                                Label("Delist", systemImage: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Remove this app from CahVaultLock protection (requires authentication)")
+                        }
+                        Picker("Privacy", selection: Binding(
+                            get: { app.privacyMode },
+                            set: { value in store.update(app.bundleIdentifier) { $0.privacyMode = value } })) {
+                            ForEach(PrivacyMode.allCases) { mode in Text(mode.title).tag(mode) }
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(!unlocked)
+                        Text(app.privacyMode.subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 5)
+                }
+            }
+            .frame(minHeight: 140)
+        }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("How locking works", systemImage: "info.circle").font(.subheadline.weight(.semibold))
+            Text("A locked app is hidden and the screen is covered until you unlock it with Touch ID or your Mac password. Keystrokes never reach the locked app.")
+            Text("Emergency: Control-Option-Shift-Command-U removes the lock screen. Your apps stay hidden and locked.")
+            Text("Quitting, pausing and delisting all require authentication. Finder, System Settings, Terminal and Activity Monitor can never be locked.")
+        }
+        .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private var modeText: String {
+        switch runtime.mode {
+        case .active: runtime.degraded == nil ? "Protection is on" : "Protection is on, but the lock screen could not be shown"
+        case .paused(let until?): "Paused until \(until.formatted(date: .omitted, time: .shortened))"
+        case .paused(nil): "Paused until next login"
+        }
+    }
+
     private func refreshApps() {
         discovered = NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier
+            $0.activationPolicy == .regular
+                && $0.bundleIdentifier != Bundle.main.bundleIdentifier
+                && !NonLockableApps.contains($0.bundleIdentifier ?? "")
         }.sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
     }
 }
 
-final class SettingsWindowController {
+@MainActor
+final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private var window: NSWindow?
+
     func show() {
         if window == nil {
             let hosting = NSHostingController(rootView: SettingsRootView())
@@ -88,11 +156,18 @@ final class SettingsWindowController {
             created.title = "CahVaultLock Settings"
             created.titlebarAppearsTransparent = true
             created.isMovableByWindowBackground = true
-            created.setContentSize(NSSize(width: 620, height: 560))
+            created.setContentSize(NSSize(width: 620, height: 600))
             created.center()
             created.isReleasedWhenClosed = false
+            created.delegate = self
             window = created
         }
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Closing the window ends the settings session (F-04.2).
+    func windowWillClose(_ notification: Notification) {
+        PolicyRuntime.shared.endSettingsSession()
     }
 }

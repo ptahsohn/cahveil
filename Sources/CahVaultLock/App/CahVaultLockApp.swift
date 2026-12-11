@@ -11,67 +11,112 @@ struct CahVaultLockApp: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
-    private var pauseMenuItem: NSMenuItem!
-    private let coordinator = ProtectionCoordinator.shared
+    private let runtime = PolicyRuntime.shared
     private let store = ProtectionStore.shared
 
+    /// Unit tests are hosted in the app. Never start protection there: it would act
+    /// on the developer's real apps.
+    private var isRunningTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // CahVaultLock is a menu-bar utility: it should not occupy the Dock.
+        guard !isRunningTests else { return }
+        // Menu-bar utility: no Dock icon.
         NSApp.setActivationPolicy(.accessory)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: "CahVaultLock")
         statusItem.button?.toolTip = "CahVaultLock — Application Privacy"
-
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Open CahVaultLock Settings…", action: #selector(openSettings), keyEquivalent: ","))
-        menu.addItem(.separator())
-        pauseMenuItem = NSMenuItem(title: "Pause Protection", action: #selector(toggleProtection), keyEquivalent: "")
-        menu.addItem(pauseMenuItem)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit CahVaultLock…", action: #selector(confirmQuit), keyEquivalent: "q"))
-        menu.items.forEach { $0.target = self }
+        menu.delegate = self
         statusItem.menu = menu
 
-        coordinator.start()
-        updatePauseMenuTitle()
+        runtime.onQuitAuthorised = { [weak self] in self?.hideSelectedAppsAndQuit() }
+        runtime.start()
     }
 
-    @objc private func openSettings() {
-        SettingsWindowController.shared.show()
+    /// Quitting from the Dock or with Cmd+Q goes through the same authenticated path.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if isRunningTests || quitAuthorised { return .terminateNow }
+        confirmQuit()
+        return .terminateCancel
     }
 
-    @objc private func toggleProtection() {
-        coordinator.isProtectionEnabled.toggle()
-        updatePauseMenuTitle()
+    private var quitAuthorised = false
+
+    // MARK: Menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let status: String
+        switch runtime.mode {
+        case .active: status = runtime.degraded == nil ? "Protection is on" : "Protection is on (degraded)"
+        case .paused(let until?): status = "Paused until \(until.formatted(date: .omitted, time: .shortened))"
+        case .paused(nil): status = "Paused until next login"
+        }
+        let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
+        statusItem.isEnabled = false
+        menu.addItem(statusItem)
+        menu.addItem(.separator())
+        menu.addItem(item("Open CahVaultLock Settings…", #selector(openSettings), key: ","))
+        menu.addItem(.separator())
+
+        if case .paused = runtime.mode {
+            menu.addItem(item("Resume Protection", #selector(resume)))
+        } else {
+            let pause = NSMenuItem(title: "Pause Protection", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            sub.addItem(item("For 15 Minutes", #selector(pause15)))
+            sub.addItem(item("For 1 Hour", #selector(pause60)))
+            sub.addItem(item("Until Next Login", #selector(pauseLogin)))
+            pause.submenu = sub
+            menu.addItem(pause)
+        }
+        menu.addItem(.separator())
+        let hint = NSMenuItem(title: "Emergency: ⌃⌥⇧⌘U removes the lock screen", action: nil, keyEquivalent: "")
+        hint.isEnabled = false
+        menu.addItem(hint)
+        menu.addItem(item("Quit CahVaultLock…", #selector(confirmQuit), key: "q"))
     }
 
-    private func updatePauseMenuTitle() {
-        pauseMenuItem?.title = coordinator.isProtectionEnabled ? "Pause Protection" : "Resume Protection"
+    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
     }
+
+    @objc private func openSettings() { SettingsWindowController.shared.show() }
+    @objc private func resume() { runtime.request(.resume) }
+    @objc private func pause15() { runtime.request(.pause(.minutes(15))) }
+    @objc private func pause60() { runtime.request(.pause(.minutes(60))) }
+    @objc private func pauseLogin() { runtime.request(.pause(.untilNextLogin)) }
+
+    // MARK: Quit (privileged, F-04.1)
 
     @objc private func confirmQuit() {
-        let selectedApps = store.applications.filter { $0.isEnabled }
+        let selected = Set(store.applications.filter(\.isEnabled).map(\.bundleIdentifier))
         let runningNames = NSWorkspace.shared.runningApplications
-            .filter { app in
-                guard let bundleID = app.bundleIdentifier else { return false }
-                return selectedApps.contains(where: { $0.bundleIdentifier == bundleID })
-            }
+            .filter { $0.bundleIdentifier.map(selected.contains) ?? false }
             .compactMap(\.localizedName)
 
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Keep all selected apps hidden?"
-        alert.informativeText = runningNames.isEmpty
-            ? "CahVaultLock will quit. Your selected applications are not currently running."
-            : "CahVaultLock will hide these selected applications before quitting: \(runningNames.joined(separator: ", ")). To use an app without CahVaultLock protection, delist it in Settings first."
+        alert.informativeText = (runningNames.isEmpty
+            ? "Your selected applications are not currently running."
+            : "CahVaultLock will hide these selected applications before quitting: \(runningNames.joined(separator: ", ")).")
+            + " Quitting requires Touch ID or your password. To use an app without CahVaultLock, delist it in Settings instead."
         alert.addButton(withTitle: "Yes, Keep Hidden & Quit")
         alert.addButton(withTitle: "No, Stay Open")
-
+        NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
+        runtime.request(.quit)
+    }
 
+    private func hideSelectedAppsAndQuit() {
         let failedToHide = store.hideSelectedRunningApplications()
         guard failedToHide.isEmpty else {
             let failure = NSAlert()
@@ -82,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             failure.runModal()
             return
         }
-
+        quitAuthorised = true
         NSApp.terminate(nil)
     }
 }

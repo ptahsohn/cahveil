@@ -14,24 +14,27 @@ A native macOS application-locking utility, being rebuilt with an adaptive, per-
 
 ## Current implementation status
 
-This is **Milestone 0 / architecture spike**, not a security-hardened release. It includes:
+Version 0.1.0, milestone 0.1 ("stabilise") in progress. Implemented so far:
 
-- SwiftUI menu-bar app shell and settings window.
-- Protected-app model and local preferences storage.
-- NSWorkspace activation/deactivation monitoring.
-- Touch ID / macOS account-password authentication through `LocalAuthentication`.
-- Adaptive privacy modes: Minimal, Balanced (material blur), Maximum (opaque cover).
-- Option C protection policy: protect all app windows by default, with a persisted model field for per-window exclusions (the Accessibility window picker is a next milestone).
-- A compact floating authentication card rather than a full-screen overlay.
-- CoreGraphics-based target-window frame discovery.
+- **Security Policy Engine** (`Sources/CahVaultLock/Policy`): a pure, deterministic state machine that makes every lock decision. 35 unit tests, including a randomized invariant run over 2 000 event sequences.
+- **Lock curtain and input blocking:** a locked app is hidden and every display is covered while CahVaultLock holds keyboard focus. Typing, Cmd+N and the app's menus cannot reach it.
+- **Fail closed:** locking no longer depends on finding a window.
+- **Lifecycle:** launch, activation, startup scan of running apps, termination, and "quit but still running" (Messages, Mail).
+- **Authenticated quit, pause (15 min / 1 h / until login) and delist**, one persisted protection flag, and a 5-minute unlocked settings session.
+- **Safety net:** emergency key ⌃⌥⇧⌘U removes the lock screen without unlocking; Finder, System Settings, Terminal, Activity Monitor and others can never be locked; the lock card collapses after 60 s.
+- Security events go to the unified log (subsystem `com.cahvaultlock.app`) until the persistent activity log arrives in 0.2.
 
-## Important limitations to address before daily use
+Still to verify before the 0.1 gate: the manual bypass suite B-01 to B-15 in [docs/TEST-PLAN.md](docs/TEST-PLAN.md#5-adversarial-bypass-suite) on one and two displays.
 
-1. The current window geometry lookup chooses the largest on-screen normal window for the target process. Multi-window selection, Spaces, Stage Manager, fullscreen apps, minimized windows, and display coordinate edge cases need dedicated testing.
-2. A shield panel positioned over a target window is a privacy layer, not a kernel-level security boundary. Accessibility and window-server behaviour can vary by app and macOS release. Do not rely on this build to protect high-risk material yet.
-3. Authentication currently uses macOS `deviceOwnerAuthentication`: Touch ID where available, with the Mac login password fallback. A separate CahVaultLock master password with salted key derivation and Keychain-backed verifier is not implemented yet.
-4. The starter does not yet implement a panic shortcut, recovery flow, secure auto-start, persistent audit log, notification suppression, or a signed/notarized installer.
-5. The project has not been compiled in this environment because Xcode/macOS SDK is not available here. Generate/open it on a Mac and resolve compiler or SDK-specific issues before running.
+Developer aid: Debug builds append every engine event and command to the file named by the `CVL_TRACE_FILE` environment variable.
+
+## Important limitations
+
+1. CahVaultLock is a privacy layer running as your user, not OS-enforced access control. Anyone who can run commands as you, an administrator, or someone with your Mac password can get past it.
+2. Notification banners from protected apps still show their content (see F-14 in the specs).
+3. Nothing re-locks on idle, sleep or screen lock yet, and there is no launch at login or recovery after a kill. These are milestones 0.2 and 0.3.
+4. Authentication uses macOS `deviceOwnerAuthentication`: Touch ID with the Mac login password as fallback. A separate CahVaultLock password is planned for 0.4.
+5. Builds are ad-hoc signed, not notarized.
 
 ## Build
 
@@ -48,11 +51,7 @@ Select the CahVaultLock scheme and build. For development, run locally from Xcod
 
 ## Adaptive privacy modes
 
-- **Minimal:** card only (no window shield).
-- **Balanced:** translucent material shield over the detected target window.
-- **Maximum:** opaque shield over the detected target window.
-
-The authentication card is a separate compact panel. The intended next step is to anchor it to the target window's geometry and improve window tracking through Accessibility APIs.
+The mode sets how the lock screen looks while an app is locked: **Minimal** dims the screen, **Balanced** blurs it, **Maximum** covers it completely. Per-window shields that follow individual windows are planned for 0.5.
 
 ## Design and source reference
 
@@ -64,9 +63,9 @@ The included `project.yml` is an XcodeGen project specification. Run `xcodegen g
 
 ## Menu-bar and quit behaviour
 
-CahVaultLock runs as a menu-bar utility without a Dock icon. Its menu provides Settings, Pause/Resume Protection, and Quit. Quitting displays a confirmation asking whether to keep all selected apps hidden. Choosing **Yes, Keep Hidden & Quit** hides all currently running apps that remain selected for protection, then quits CahVaultLock. Choosing **No, Stay Open** cancels the quit. If any selected app cannot be hidden, CahVaultLock remains running and reports the failure. Users who want to use an app normally without CahVaultLock must **Delist** it in Settings first.
+CahVaultLock runs as a menu-bar utility without a Dock icon. Its menu shows the protection status and offers Settings, Pause (15 minutes, 1 hour, until next login) or Resume, and Quit. Quitting asks whether to keep all selected apps hidden and then requires Touch ID or your password. If any selected app cannot be hidden, CahVaultLock stays running and reports it. Pausing, resuming and delisting an app also require authentication; adding an app does not.
 
-Note: macOS hiding is not a persistent access-control boundary. A hidden app may be reactivated after CahVaultLock quits. The confirmation is intended to avoid leaving selected apps visibly open, not to guarantee ongoing enforcement after the locker exits.
+macOS hiding is not an access-control boundary after CahVaultLock exits. The recovery agent planned for 0.3 relaunches it after an unexpected exit.
 
 ## App icon and DMG packaging
 
