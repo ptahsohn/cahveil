@@ -1,4 +1,4 @@
-# CahVaultLock combined roadmap
+# CahVeil combined roadmap
 
 Status: planning document · Project version stays **0.1.0** until the 0.1 milestone passes its release gate.
 
@@ -38,7 +38,7 @@ D7 is a small change to Ptah's order (the log moved from 0.4 to 0.2). Reason: th
 | P2 | Launch at login | F-10 | 0.2 |
 | P2 | Security activity log | F-11 | 0.2 (store) / 0.3 (screen) |
 | P2 | Intruder snapshot | F-12 | 0.4 |
-| P2 | CahVaultLock password and recovery | F-04 | 0.4 |
+| P2 | CahVeil password and recovery | F-04 | 0.4 |
 | P2 | Notification masking feasibility | F-14 | 0.5 |
 | P3 | Temporary exceptions | F-16 | 0.5 |
 | P3 | Per-window shields and exclusions (Accessibility) | F-17 | 0.5 |
@@ -52,9 +52,9 @@ Each milestone ends with the release gate in [TEST-PLAN §7](TEST-PLAN.md#7-rele
 
 ### 0.1 · Stabilise the foundation (blockers first)
 
-Goal: when CahVaultLock says an app is locked, nobody at the keyboard can read or type into it without authenticating.
+Goal: when CahVeil says an app is locked, nobody at the keyboard can read or type into it without authenticating.
 
-- **F-01 Lock curtain and input blocking.** On lock, hide the protected app and cover all displays with a curtain owned by CahVaultLock, which takes key focus. Fixes typing passthrough and the Cmd+N new-window bypass.
+- **F-01 Lock curtain and input blocking.** On lock, hide the protected app and cover all displays with a curtain owned by CahVeil, which takes key focus. Fixes typing passthrough and the Cmd+N new-window bypass.
 - **F-02 Fail closed.** If no window can be found or measured, the app is still locked (curtain plus hide). Never skip the lock.
 - **F-03 Complete lifecycle triggers.** Launch, activation, startup scan of already-running protected apps, termination, and the "quit but process stays alive" case (Messages, Mail).
 - **F-04 Privileged actions need authentication.** Quit, pause, delist and security settings changes. Merge the two "protection enabled" flags into one persisted value.
@@ -64,7 +64,7 @@ Goal: when CahVaultLock says an app is locked, nobody at the keyboard can read o
 
 ### 0.2 · Dependable policy core
 
-Goal: CahVaultLock keeps protecting when nobody is watching it.
+Goal: CahVeil keeps protecting when nobody is watching it.
 
 - **F-07** Global profile, Home / Office / Strict presets, per-app overrides.
 - **F-09** Relock on sleep, wake, screen lock, screen saver, fast user switching and idle timeout. Per-app relock rules: immediately on switch, after a grace period, whenever the Mac locks, and re-authenticate after an interval.
@@ -75,14 +75,14 @@ Goal: CahVaultLock keeps protecting when nobody is watching it.
 ### 0.3 · Control and recovery
 
 - **F-13** Quick Lock shortcut: lock every protected app at once, optionally hide them and bring a neutral window forward.
-- **F-10** Recovery agent: LaunchAgent that relaunches CahVaultLock after an unexpected exit, unclean-shutdown detection, agent-status monitoring, transparent authenticated uninstall.
+- **F-10** Recovery agent: LaunchAgent that relaunches CahVeil after an unexpected exit, unclean-shutdown detection, agent-status monitoring, transparent authenticated uninstall.
 - **F-08** Schedules (weekly time windows per profile or app).
 - **F-11 (screen)** Activity history screen with filters and erase.
 
 ### 0.4 · Evidence and stronger credentials
 
 - **F-12** Intruder snapshot: opt-in, single still frame, encrypted local store, history screen, retention purge, delete-all.
-- **F-04 (part)** Optional CahVaultLock password (salted PBKDF2 verifier in Keychain) for Macs without Touch ID or for users who do not want the Mac login password to unlock apps. Recovery flow.
+- **F-04 (part)** Optional CahVeil password (salted PBKDF2 verifier in Keychain) for Macs without Touch ID or for users who do not want the Mac login password to unlock apps. Recovery flow.
 
 ### 0.5 · Advanced policy and research
 

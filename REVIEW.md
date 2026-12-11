@@ -1,16 +1,16 @@
-# CahVaultLock review and roadmap
+# CahVeil review and roadmap
 
 _11 December 2026_
 
 ## Summary
 
-CahVaultLock (renamed from VaultLock) is a clean, readable ~520-line scaffold with one idea that beats MakLock: a per-window shield with adaptive privacy modes instead of a full-screen blur. Today, though, it is a privacy curtain rather than a lock. The biggest gaps are that the protected app keeps keyboard focus behind the shield, protection fails open when no window is found, and nothing re-locks on idle, sleep or screen lock. MakLock is about 8x larger and covers much more of the lifecycle. Every gap below can be fixed with public APIs.
+CahVeil (renamed from VaultLock) is a clean, readable ~520-line scaffold with one idea that beats MakLock: a per-window shield with adaptive privacy modes instead of a full-screen blur. Today, though, it is a privacy curtain rather than a lock. The biggest gaps are that the protected app keeps keyboard focus behind the shield, protection fails open when no window is found, and nothing re-locks on idle, sleep or screen lock. MakLock is about 8x larger and covers much more of the lifecycle. Every gap below can be fixed with public APIs.
 
-The rename and a Release DMG are done: `dist/CahVaultLock-0.1.0.dmg`, bundle id `com.cahvaultlock.app`, original icons kept. It builds and launches on macOS 27.2 with Xcode 27.2.
+The rename and a Release DMG are done: `dist/CahVeil-0.1.0.dmg`, bundle id `com.cahveil.app`, original icons kept. It builds and launches on macOS 27.2 with Xcode 27.2.
 
 ## Feature comparison with MakLock
 
-| Area | MakLock 1.0 | CahVaultLock 0.1 |
+| Area | MakLock 1.0 | CahVeil 0.1 |
 |---|---|---|
 | Trigger on launch | Yes (didLaunch) | No, activation only |
 | Trigger on switch | Yes | Yes |
@@ -27,7 +27,7 @@ The rename and a Release DMG are done: `dist/CahVaultLock-0.1.0.dmg`, bundle id 
 
 ## Security gaps and bugs found
 
-1. **Keyboard bypass (critical).** The shield and card are non-activating panels, so the protected app stays frontmost and keeps keyboard focus. Typing, Cmd+F, Cmd+N, the menu bar and shortcuts all work behind the blur, and a new window from Cmd+N appears unshielded. Fix: while locked, cover all displays (as MakLock does) or have CahVaultLock take and hold key focus, and re-cover the app on every activation attempt.
+1. **Keyboard bypass (critical).** The shield and card are non-activating panels, so the protected app stays frontmost and keeps keyboard focus. Typing, Cmd+F, Cmd+N, the menu bar and shortcuts all work behind the blur, and a new window from Cmd+N appears unshielded. Fix: while locked, cover all displays (as MakLock does) or have CahVeil take and hold key focus, and re-cover the app on every activation attempt.
 2. **Fails open when no window is found.** `showShield` returns nil when CGWindowList finds no large layer-0 window, which is common just after launch, in fullscreen Spaces and with minimized windows. Then neither the shield nor the auth card appears. Fix: treat "cannot shield" as a full-screen lock, never as unlocked.
 3. **The shield does not follow the window.** The frame is captured once, so moving, resizing, switching Spaces or going fullscreen exposes content. Only the largest window is covered; other windows, sheets and popovers are not. Fix: an AXObserver per app (moved, resized, window-created notifications) with one shield per window. The planned exclusions list needs this anyway.
 4. **Content flashes before the shield.** Activation notifications arrive after the app has drawn. Fix: hide the app at once on lock (`NSRunningApplication.hide()`) and unhide only after auth, or pre-cover the screen.
@@ -85,7 +85,7 @@ None of these feature changes are started yet.
 ## What changed in this pass
 
 - Copied the project into `/Volumes/Storage/Dev/Projects/CahVaultLock`. The original `VaultLock` folder is untouched.
-- Renamed the target, scheme, sources, tests, entitlements, display name and strings to CahVaultLock. Bundle id `com.cahvaultlock.app` (tests `com.cahvaultlock.app.tests`), version 0.1.0 build 1. Icons unchanged.
+- Renamed the target, scheme, sources, tests, entitlements, display name and strings to CahVeil. Bundle id `com.cahveil.app` (tests `com.cahveil.app.tests`), version 0.1.0 build 1. Icons unchanged.
 - Fixed the macOS 13 build break (item 14).
-- `scripts/build-dmg.sh` now uses Xcode even when `xcode-select` points at the Command Line Tools, ad-hoc signs the app, verifies the signature and the DMG, and writes `dist/CahVaultLock-<version>.dmg` with the app beside an Applications shortcut.
+- `scripts/build-dmg.sh` now uses Xcode even when `xcode-select` points at the Command Line Tools, ad-hoc signs the app, verifies the signature and the DMG, and writes `dist/CahVeil-<version>.dmg` with the app beside an Applications shortcut.
 - Updated BUILD-DMG-GUIDE.md with current Gatekeeper steps.

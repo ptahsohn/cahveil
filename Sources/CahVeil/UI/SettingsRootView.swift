@@ -36,7 +36,7 @@ struct SettingsRootView: View {
         HStack {
             Image(systemName: "lock.shield.fill").font(.system(size: 28)).foregroundStyle(.cyan)
             VStack(alignment: .leading) {
-                Text("CahVaultLock").font(.title2.bold())
+                Text("CahVeil").font(.title2.bold())
                 Text(modeText).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -99,7 +99,7 @@ struct SettingsRootView: View {
                                 Label("Delist", systemImage: "minus.circle")
                             }
                             .buttonStyle(.borderless)
-                            .help("Remove this app from CahVaultLock protection (requires authentication)")
+                            .help("Remove this app from CahVeil protection (requires authentication)")
                         }
                         Picker("Privacy", selection: Binding(
                             get: { app.privacyMode },
@@ -153,7 +153,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if window == nil {
             let hosting = NSHostingController(rootView: SettingsRootView())
             let created = NSWindow(contentViewController: hosting)
-            created.title = "CahVaultLock Settings"
+            created.title = "CahVeil Settings"
             created.titlebarAppearsTransparent = true
             created.isMovableByWindowBackground = true
             created.setContentSize(NSSize(width: 620, height: 600))

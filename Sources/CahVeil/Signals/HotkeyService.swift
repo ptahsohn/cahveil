@@ -27,7 +27,7 @@ final class HotkeyService {
         let hotKeyID = EventHotKeyID(signature: OSType(0x4356_4C4B), id: id) // "CVLK"
         let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         guard status == noErr, let ref else {
-            NSLog("[CahVaultLock] Failed to register hotkey (status %d)", status)
+            NSLog("[CahVeil] Failed to register hotkey (status %d)", status)
             return
         }
         refs.append(ref)

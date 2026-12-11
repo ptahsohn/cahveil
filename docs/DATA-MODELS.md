@@ -1,4 +1,4 @@
-# CahVaultLock data models
+# CahVeil data models
 
 Project version **0.1.0** · Planning document. Swift below is a specification, not compiled code. Types are `Codable`, `Equatable` and `Sendable` unless noted.
 
@@ -305,21 +305,21 @@ struct IntruderSnapshot: Codable, Identifiable {
 
 ## 6. Persistence and migration
 
-**Layout** (`~/Library/Application Support/CahVaultLock/`):
+**Layout** (`~/Library/Application Support/CahVeil/`):
 
 | File | Format | Notes |
 |---|---|---|
 | `config.json` | `ConfigurationDocument` JSON + sibling `config.json.mac` (HMAC-SHA256 hex) | written atomically (`.atomic`), mode 0600 |
 | `events.sqlite` | table `events(id TEXT PK, ts REAL, type TEXT, bundle TEXT, name TEXT, outcome TEXT, details TEXT)` with index on `ts` | WAL mode; purge by age and row count |
-| `Evidence/<uuid>.cvle` | CryptoKit `AES.GCM.SealedBox.combined` | key `com.cahvaultlock.evidence` in Keychain |
+| `Evidence/<uuid>.cvle` | CryptoKit `AES.GCM.SealedBox.combined` | key `com.cahveil.evidence` in Keychain |
 | `Evidence/index.json` | `[IntruderSnapshot]` | no image data |
 | `running.marker` | empty file | created at start, removed on clean exit |
 
-**Keychain items** (service `com.cahvaultlock.app`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`): `config-hmac-key` (32 bytes), `evidence-key` (32 bytes), `app-password-verifier` (salt, iterations, derived key), `face-embeddings` (0.6, encrypted blob).
+**Keychain items** (service `com.cahveil.app`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`): `config-hmac-key` (32 bytes), `evidence-key` (32 bytes), `app-password-verifier` (salt, iterations, derived key), `face-embeddings` (0.6, encrypted blob).
 
 **Migration v1 → v2 (0.2):**
 
-1. Read UserDefaults key `cahvaultlock.protectedApplications` (0.1.0 renamed build) or `vaultlock.protectedApplications` (original VaultLock, if the old domain is readable). v1 shape: `bundleIdentifier, displayName, isEnabled, privacyMode, relockOnSwitch, excludedWindowIdentifiers`.
+1. Read UserDefaults key `cahveil.protectedApplications` (current), else `cahvaultlock.protectedApplications` from the old `com.cahvaultlock.app` domain (already done at launch since the CahVeil rename), or `vaultlock.protectedApplications` (original VaultLock, if the old domain is readable). v1 shape: `bundleIdentifier, displayName, isEnabled, privacyMode, relockOnSwitch, excludedWindowIdentifiers`.
 2. Create a Home profile. For each v1 app: copy fields; `privacyMode` → `override.privacyAppearance` if it differs from the profile; `relockOnSwitch == false` → `override.switchAwayRule = .never`.
 3. Write `config.json` + MAC, verify by reading back, then remove the UserDefaults key. Record `settingsChanged(reason: "migratedFromV1")`.
 4. Migration is idempotent and covered by tests T-MIG-*.

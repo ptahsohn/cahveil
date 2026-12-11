@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds a Release CahVaultLock.app (ad-hoc signed) and packages it into a
+# Builds a Release CahVeil.app (ad-hoc signed) and packages it into a
 # drag-to-Applications DMG. Local/development distribution only: not notarized.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,7 +11,7 @@ fi
 command -v xcodegen >/dev/null 2>&1 || { echo "Install XcodeGen: brew install xcodegen" >&2; exit 1; }
 xcodebuild -version >/dev/null 2>&1 || { echo "Install Xcode first." >&2; exit 1; }
 
-NAME="CahVaultLock"
+NAME="CahVeil"
 VERSION="${1:-0.1.0}"
 BUILD_DIR="$ROOT/build"
 STAGING="$BUILD_DIR/dmg-staging"

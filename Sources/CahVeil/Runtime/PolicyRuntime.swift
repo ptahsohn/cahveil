@@ -28,7 +28,7 @@ final class PolicyRuntime: ObservableObject {
     private var isProcessing = false
     private var started = false
     private var preferPasswordNext = false
-    private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahvaultlock.app"
+    private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahveil.app"
 
     init(store: ProtectionStore? = nil) {
         let store = store ?? .shared
@@ -130,7 +130,7 @@ final class PolicyRuntime: ObservableObject {
                 self?.send(.authCompleted(requestID: requestID, outcome: outcome))
             }
             if case .unlockApp = purpose, shield.isPresented, !preferPasswordNext {
-                // Touch ID inside the lock card: one prompt, owned by CahVaultLock.
+                // Touch ID inside the lock card: one prompt, owned by CahVeil.
                 auth.authenticateEmbedded(requestID: requestID, reason: reason,
                                           attach: { [weak self] context in self?.shield.attach(context) },
                                           completion: done)

@@ -4,7 +4,7 @@ import LocalAuthentication
 /// Runs LocalAuthentication requests for the policy runtime.
 ///
 /// App unlocks use **embedded Touch ID**: the fingerprint prompt is drawn inside
-/// CahVaultLock's own lock card (`LAAuthenticationView`), so there is one card on
+/// CahVeil's own lock card (`LAAuthenticationView`), so there is one card on
 /// screen instead of the lock card plus a separate system dialog, and nothing can
 /// steal focus from the Touch ID prompt. "Use Password" (or a Mac without Touch ID)
 /// falls back to the system `.deviceOwnerAuthentication` dialog with the Mac password.

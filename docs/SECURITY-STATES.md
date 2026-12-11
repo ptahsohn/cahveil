@@ -1,4 +1,4 @@
-# CahVaultLock security-state diagrams
+# CahVeil security-state diagrams
 
 Project version **0.1.0** · Planning document. Diagrams use Mermaid (they render on GitHub and in most Markdown viewers). State and event names match [DATA-MODELS §3](DATA-MODELS.md#3-engine-state-events-and-commands). Only the Security Policy Engine performs these transitions.
 

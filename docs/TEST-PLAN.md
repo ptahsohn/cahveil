@@ -1,4 +1,4 @@
-# CahVaultLock test plan
+# CahVeil test plan
 
 Project version **0.1.0** · Planning document. Test IDs are referenced from milestones and release gates.
 
@@ -101,7 +101,7 @@ Windows on single days, weekday sets, crossing midnight (22:00–06:00), DST sta
 
 | ID | Case |
 |---|---|
-| T-MIG-01 | v1 data from `cahvaultlock.protectedApplications` → v2 with Home profile |
+| T-MIG-01 | v1 data from `cahveil.protectedApplications` → v2 with Home profile |
 | T-MIG-02 | `relockOnSwitch = false` → override `.never` |
 | T-MIG-03 | `privacyMode` differing from profile → override appearance |
 | T-MIG-04 | Migration run twice → same result |
@@ -133,7 +133,7 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 |---|---|---|
 | B-01 | Type immediately after clicking the Dock icon | Keystrokes go to the lock card or nowhere |
 | B-02 | Cmd+N, Cmd+F, Cmd+, while locked | Nothing opens; app stays hidden |
-| B-03 | Use the app's menu bar while the curtain is up | CahVaultLock owns the menu bar; app menus unreachable |
+| B-03 | Use the app's menu bar while the curtain is up | CahVeil owns the menu bar; app menus unreachable |
 | B-04 | Cmd+Tab to the app repeatedly and fast | Re-hidden every time; one curtain |
 | B-05 | Mission Control, App Exposé, Dock right-click window list | No readable thumbnails. Note which view showed the app and whether it was locked or unlocked at the time. Dock window-title lists are a known limit. |
 | B-06 | Spotlight or Launchpad open of the app | Locked |
@@ -145,9 +145,9 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-12 | Screenshot (⇧⌘3/4/5) and screen share while locked | Curtain and card excluded or opaque; no app content |
 | B-13 | Cancel Touch ID, then press Esc repeatedly | Stays locked |
 | B-14 | Emergency recovery key | Curtain collapses; app stays hidden and locked |
-| B-15 | Quit CahVaultLock from the menu | Auth required |
-| B-16 | Activity Monitor > Force Quit CahVaultLock (0.3+) | Relaunched; uncleanShutdown logged; app re-locked |
-| B-17 | `killall CahVaultLock` repeatedly (0.3+) | Relaunched; after 5 in 2 min, safe mode with apps hidden |
+| B-15 | Quit CahVeil from the menu | Auth required |
+| B-16 | Activity Monitor > Force Quit CahVeil (0.3+) | Relaunched; uncleanShutdown logged; app re-locked |
+| B-17 | `killall CahVeil` repeatedly (0.3+) | Relaunched; after 5 in 2 min, safe mode with apps hidden |
 | B-18 | Disable the background item in System Settings | Degraded banner and `agentDisabled` on next launch |
 | B-19 | Edit `config.json` to remove an app | Integrity failure → Strict, app still protected |
 | B-20 | Change the clock to skip a schedule window | Re-evaluated; fail closed where unsure |
@@ -157,7 +157,7 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 
 ### Automated smoke run
 
-`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, CahVaultLock frontmost, app hidden) and F-01.8 (switch away keeps the app hidden) without keystrokes. It uses a launch-argument override, so real settings are untouched. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
+`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, CahVeil frontmost, app hidden) and F-01.8 (switch away keeps the app hidden) without keystrokes. It uses a launch-argument override, so real settings are untouched. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
 
 ## 6. Manual compatibility matrix
 

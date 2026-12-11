@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 @main
-struct CahVaultLockApp: App {
+struct CahVeilApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
@@ -28,8 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: "CahVaultLock")
-        statusItem.button?.toolTip = "CahVaultLock — Application Privacy"
+        statusItem.button?.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: "CahVeil")
+        statusItem.button?.toolTip = "CahVeil — Application Privacy"
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.isEnabled = false
         menu.addItem(statusItem)
         menu.addItem(.separator())
-        menu.addItem(item("Open CahVaultLock Settings…", #selector(openSettings), key: ","))
+        menu.addItem(item("Open CahVeil Settings…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
 
         if case .paused = runtime.mode {
@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let hint = NSMenuItem(title: "Emergency: ⌃⌥⇧⌘U removes the lock screen", action: nil, keyEquivalent: "")
         hint.isEnabled = false
         menu.addItem(hint)
-        menu.addItem(item("Quit CahVaultLock…", #selector(confirmQuit), key: "q"))
+        menu.addItem(item("Quit CahVeil…", #selector(confirmQuit), key: "q"))
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -107,8 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.messageText = "Keep all selected apps hidden?"
         alert.informativeText = (runningNames.isEmpty
             ? "Your selected applications are not currently running."
-            : "CahVaultLock will hide these selected applications before quitting: \(runningNames.joined(separator: ", ")).")
-            + " Quitting requires Touch ID or your password. To use an app without CahVaultLock, delist it in Settings instead."
+            : "CahVeil will hide these selected applications before quitting: \(runningNames.joined(separator: ", ")).")
+            + " Quitting requires Touch ID or your password. To use an app without CahVeil, delist it in Settings instead."
         alert.addButton(withTitle: "Yes, Keep Hidden & Quit")
         alert.addButton(withTitle: "No, Stay Open")
         NSApp.activate(ignoringOtherApps: true)
@@ -122,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let failure = NSAlert()
                 failure.alertStyle = .critical
                 failure.messageText = "Some selected apps could not be hidden"
-                failure.informativeText = "CahVaultLock will remain running to avoid leaving selected apps exposed. Check these apps and try again: \(failedToHide.joined(separator: ", "))."
+                failure.informativeText = "CahVeil will remain running to avoid leaving selected apps exposed. Check these apps and try again: \(failedToHide.joined(separator: ", "))."
                 failure.addButton(withTitle: "OK")
                 failure.runModal()
                 return

@@ -7,7 +7,7 @@ import LocalAuthenticationEmbeddedUI
 /// is the only thing that has to appear; the privacy mode only decides what sits
 /// behind it:
 ///   Minimal  – the card alone
-///   Balanced – the card over a soft dimmed backdrop
+///   Balanced – "Veil": the card over a frosted-glass veil on every display
 ///   Maximum  – the card over an opaque cover on every display
 /// If the app cannot be hidden, the runtime escalates to the opaque cover (fail closed).
 /// The engine decides when; this service only draws.
@@ -106,7 +106,23 @@ private final class BackdropPanel: NSPanel {
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = appearance == .maximum
-        backgroundColor = appearance == .maximum ? NSColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1) : NSColor.black.withAlphaComponent(0.38)
+        backgroundColor = appearance == .maximum ? NSColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1) : .clear
+        if appearance == .balanced {
+            // The veil: window-server blur of whatever is behind, with a cool tint.
+            // NSVisualEffectView blurs in the window server, which is cheaper and
+            // steadier across Space switches than a SwiftUI material.
+            let veil = NSVisualEffectView(frame: CGRect(origin: .zero, size: frame.size))
+            veil.material = .fullScreenUI
+            veil.blendingMode = .behindWindow
+            veil.state = .active
+            veil.autoresizingMask = [.width, .height]
+            let tint = NSView(frame: veil.bounds)
+            tint.wantsLayer = true
+            tint.layer?.backgroundColor = NSColor(red: 0.04, green: 0.09, blue: 0.16, alpha: 0.42).cgColor
+            tint.autoresizingMask = [.width, .height]
+            veil.addSubview(tint)
+            contentView = veil
+        }
         hasShadow = false
         ignoresMouseEvents = false          // swallow clicks so nothing underneath activates
         hidesOnDeactivate = false
@@ -130,13 +146,13 @@ final class LockCardModel: ObservableObject {
 }
 
 private final class LockCardPanel: NSPanel {
-    static let size = CGSize(width: 360, height: 420)
+    static let size = CGSize(width: 360, height: 450)
 
     init(model: LockCardModel, centeredOn screenFrame: CGRect,
          onRetry: @escaping () -> Void, onUsePassword: @escaping () -> Void, onNotNow: @escaping () -> Void) {
         let frame = CGRect(x: screenFrame.midX - Self.size.width / 2, y: screenFrame.midY - Self.size.height / 2,
                            width: Self.size.width, height: Self.size.height)
-        // Not a non-activating panel: CahVaultLock must become the active app so the
+        // Not a non-activating panel: CahVeil must become the active app so the
         // keyboard and menu bar belong to it while the protected app is locked.
         super.init(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
@@ -175,7 +191,13 @@ private struct LockCardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            appBadge.padding(.top, 34)
+            HStack(spacing: 6) {
+                Image(systemName: "eye.slash.fill").font(.system(size: 11, weight: .semibold))
+                Text("CahVeil").font(.system(size: 12, weight: .semibold, design: .rounded)).tracking(1.2)
+            }
+            .foregroundStyle(accent.opacity(0.9))
+            .padding(.top, 20)
+            appBadge.padding(.top, 18)
             Text("\(model.appName) is locked")
                 .font(.system(size: 19, weight: .semibold, design: .rounded))
                 .padding(.top, 18)

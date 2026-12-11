@@ -1,4 +1,4 @@
-# CahVaultLock feature specifications
+# CahVeil feature specifications
 
 Project version **0.1.0** · Planning document. Requirement IDs (for example `F-01.3`) are referenced by the test plan.
 
@@ -6,7 +6,7 @@ Conventions:
 
 - **MUST / SHOULD / MAY** as in RFC 2119.
 - "Engine" means the Security Policy Engine ([ARCHITECTURE §3](../ARCHITECTURE.md#3-security-policy-engine)). Features describe what the engine decides and what services execute; no service decides on its own.
-- "Trusted method" means Touch ID, the Mac login password, or (from 0.4) the CahVaultLock password. Face is never a trusted method.
+- "Trusted method" means Touch ID, the Mac login password, or (from 0.4) the CahVeil password. Face is never a trusted method.
 - Every spec lists the `SecurityEvent` types it writes ([DATA-MODELS §4](DATA-MODELS.md#4-security-events)).
 
 | ID | Feature | Priority | Milestone |
@@ -39,10 +39,10 @@ Conventions:
 **Requirements**
 
 - F-01.1 When the engine locks an app that the user is trying to use, `AppController` MUST hide the app (`NSRunningApplication.hide()`) in the same run-loop turn as the activation event is handled.
-- F-01.2 `PrivacyShieldService` MUST show **one lock card** owned by CahVaultLock at `.screenSaver + 1`, on all Spaces. Behind it, the privacy mode chooses: Minimal = card only, Balanced = dimmed backdrop on every display, Maximum = opaque cover on every display. Because the locked app is hidden, the backdrop is visual only; if the app cannot be hidden within 1.2 s the runtime MUST escalate to the opaque cover (fail closed). *(Revised after the first hands-on test: the full-screen blur plus a separate system dialog felt heavy and caused a blink when swiping Spaces.)*
+- F-01.2 `PrivacyShieldService` MUST show **one lock card** owned by CahVeil at `.screenSaver + 1`, on all Spaces. Behind it, the privacy mode chooses: Minimal = card only, Balanced = dimmed backdrop on every display, Maximum = opaque cover on every display. Because the locked app is hidden, the backdrop is visual only; if the app cannot be hidden within 1.2 s the runtime MUST escalate to the opaque cover (fail closed). *(Revised after the first hands-on test: the full-screen blur plus a separate system dialog felt heavy and caused a blink when swiping Spaces.)*
 - F-01.2a App unlocks MUST use **embedded Touch ID** (`LAAuthenticationView` inside the lock card, policy `.deviceOwnerAuthenticationWithBiometrics`). "Use Password", Touch ID lockout and Macs without Touch ID fall back to the system `.deviceOwnerAuthentication` dialog. The card MUST NOT take focus while a system dialog is showing.
 - F-01.2b Escape MUST NOT dismiss the card. Only "Not Now", switching to another app, the emergency key or the 60 s timeout collapse it, and none of them unlocks.
-- F-01.3 CahVaultLock MUST activate itself and make the lock card the key window, so keyboard input goes to CahVaultLock, not the protected app.
+- F-01.3 CahVeil MUST activate itself and make the lock card the key window, so keyboard input goes to CahVeil, not the protected app.
 - F-01.4 If the protected app re-activates while locked (Dock click, Cmd+Tab, `open -a`, notification click), the engine MUST re-issue hide and keep the curtain. Repeat activations MUST NOT stack windows.
 - F-01.5 New windows created by a locked app (Cmd+N, File > New) MUST NOT become visible, because the app stays hidden until unlock.
 - F-01.6 Curtain and card MUST set `sharingType = .none` so they and the content behind them are excluded from screenshots and screen sharing where macOS honours it.
@@ -67,7 +67,7 @@ Conventions:
 ## F-03 Complete lifecycle triggers
 
 - F-03.1 `WorkspaceMonitor` MUST emit `appLaunched` from `didLaunchApplicationNotification` and lock before the first window appears where possible (hide on launch).
-- F-03.2 At CahVaultLock start, after configuration loads, it MUST scan running apps and lock every protected one that is not already authorised in this process session (there are none after a restart).
+- F-03.2 At CahVeil start, after configuration loads, it MUST scan running apps and lock every protected one that is not already authorised in this process session (there are none after a restart).
 - F-03.3 On `didTerminateApplicationNotification` the engine MUST clear that app's unlock and counters.
 - F-03.4 When a protected app deactivates and, 0.5 s later, is not hidden and has no on-screen windows (Messages or Mail after Cmd+Q), the monitor MUST emit `appWindowsClosed` and the engine MUST clear its unlock.
 - F-03.5 Matching MUST use bundle ID. The model SHOULD record the app's code-signing Team ID at enrolment, and the monitor SHOULD log `identityMismatch` when a process with the same bundle ID has a different Team ID (renamed or re-signed copies).
@@ -80,16 +80,16 @@ Conventions:
 
 **0.1**
 
-- F-04.1 These actions are **privileged**: quit CahVaultLock, pause protection, delist an app, change any security setting (profile, overrides, relock rules, shortcuts, snapshot settings), view or delete evidence, disable the recovery agent, uninstall.
+- F-04.1 These actions are **privileged**: quit CahVeil, pause protection, delist an app, change any security setting (profile, overrides, relock rules, shortcuts, snapshot settings), view or delete evidence, disable the recovery agent, uninstall.
 - F-04.2 A privileged action MUST require a trusted-method authentication completed within the last 30 seconds. One authentication covers one settings-window session until the window closes or 5 minutes pass, whichever is first.
 - F-04.3 There MUST be one persisted protection mode (`PolicyState.mode`). The menu and Settings both read and write it through the engine.
 - F-04.4 Pause MUST be time-boxed: 15 minutes, 1 hour, or until next login. Pause ends early on sleep or screen lock if the active profile says so.
 
 **0.4**
 
-- F-04.5 Users MAY set a **CahVaultLock password**. It is stored only as a PBKDF2-SHA256 verifier (random 16-byte salt, ≥ 600 000 iterations) in the Keychain. The plaintext is never written anywhere.
-- F-04.6 Each app override MAY choose: Touch ID or Mac password (default) · Touch ID only · CahVaultLock password · Touch ID or CahVaultLock password.
-- F-04.7 Recovery: if the CahVaultLock password is forgotten, the Mac login password (device-owner authentication) MUST be able to reset it. There is no other back door.
+- F-04.5 Users MAY set a **CahVeil password**. It is stored only as a PBKDF2-SHA256 verifier (random 16-byte salt, ≥ 600 000 iterations) in the Keychain. The plaintext is never written anywhere.
+- F-04.6 Each app override MAY choose: Touch ID or Mac password (default) · Touch ID only · CahVeil password · Touch ID or CahVeil password.
+- F-04.7 Recovery: if the CahVeil password is forgotten, the Mac login password (device-owner authentication) MUST be able to reset it. There is no other back door.
 - F-04.8 Password attempts MUST be rate-limited: after 5 failures, 30 s delay, doubling up to 15 minutes.
 
 **Events:** `privilegedActionAuthorised`, `privilegedActionDenied`, `protectionPaused`, `protectionResumed`, `appDelisted`, `settingsChanged`, `passwordSet`, `passwordReset`.
@@ -97,7 +97,7 @@ Conventions:
 ## F-05 Safety net and emergency recovery
 
 - F-05.1 **Emergency recovery shortcut** (default ⌃⌥⇧⌘U, configurable) MUST collapse the curtain and card immediately. It MUST NOT unlock anything: protected apps stay hidden and locked. It records `emergencyRecoveryUsed`.
-- F-05.2 **Non-lockable list:** Finder, System Settings, Terminal, Activity Monitor, Console, Keychain Access, loginwindow, SecurityAgent, CahVaultLock. The app picker MUST NOT offer them, and the engine MUST ignore them even if the config lists them.
+- F-05.2 **Non-lockable list:** Finder, System Settings, Terminal, Activity Monitor, Console, Keychain Access, loginwindow, SecurityAgent, CahVeil. The app picker MUST NOT offer them, and the engine MUST ignore them even if the config lists them.
 - F-05.3 **Card timeout:** if the lock card has no interaction for 60 s, the curtain collapses, the app stays hidden and locked (same outcome as F-05.1).
 - F-05.4 DEBUG builds MAY show a "Skip" button and a 10-second auto-dismiss. Release builds MUST NOT.
 - F-05.5 The curtain MUST NOT block the emergency shortcut, the macOS force-quit window (⌥⌘⎋) or the login window.
@@ -185,19 +185,19 @@ Ptah's example override: WhatsApp with idle 1 min and schedule "weekdays 09:00 t
 
 **Launch at login and restore (0.2)**
 
-- F-10.1 CahVaultLock MUST start at login (`SMAppService`), load configuration, and run the startup scan (F-03.2).
+- F-10.1 CahVeil MUST start at login (`SMAppService`), load configuration, and run the startup scan (F-03.2).
 - F-10.2 The user MUST be able to see and change this in Settings and in System Settings > General > Login Items. Turning it off is privileged.
 
 **Recovery agent (0.3)**
 
-- F-10.3 The app MUST register a LaunchAgent (`SMAppService.agent(plistName: "com.cahvaultlock.app.agent.plist")`) with `RunAtLoad = true` and `KeepAlive = { SuccessfulExit = false }`.
+- F-10.3 The app MUST register a LaunchAgent (`SMAppService.agent(plistName: "com.cahveil.app.agent.plist")`) with `RunAtLoad = true` and `KeepAlive = { SuccessfulExit = false }`.
 - F-10.4 Authenticated quit exits with status 0 (not relaunched). Crash, `kill`, or force quit exits abnormally and launchd relaunches the app.
 - F-10.5 On launch, a leftover **running marker** means the last run ended abnormally: record `uncleanShutdownDetected`, then startup-scan and lock.
 - F-10.6 The app MUST check `SMAppService.status` at launch and every 10 minutes. `requiresApproval` or `notRegistered` records `agentDisabled` and shows a degraded banner with a button to System Settings.
 - F-10.7 Throttle: if the app is relaunched more than 5 times in 2 minutes, it MUST start in safe mode (curtain disabled, apps hidden, banner shown) to avoid a crash loop that blocks the Mac.
 - F-10.8 **Uninstall** (privileged): unregister agent and login item, optionally erase configuration, events and evidence, quit with status 0, and show where the app bundle is so the user can move it to the Trash.
 
-**Limitations to document in-app:** an administrator or anyone who can run commands as the user can unload the agent, revoke the background item, edit files or delete the app. CahVaultLock records what it can see and recovers what it can; it cannot prevent this.
+**Limitations to document in-app:** an administrator or anyone who can run commands as the user can unload the agent, revoke the background item, edit files or delete the app. CahVeil records what it can see and recovers what it can; it cannot prevent this.
 
 **Events:** `appStarted`, `appQuitAuthorised`, `uncleanShutdownDetected`, `agentRegistered`, `agentDisabled`, `safeModeEntered`, `uninstalled`.
 
@@ -274,7 +274,7 @@ macOS gives third-party apps no public API to rewrite or suppress other apps' no
 ## F-18 Close-on-quit protection
 
 - F-18.1 The quit confirmation MAY offer "Close protected apps" in addition to "Hide protected apps", controlled by a setting (default: hide).
-- F-18.2 Closing first sends a normal quit (`terminate()`), so apps can ask to save. Apps that do not quit within 10 s are listed; CahVaultLock MUST NOT force-terminate unless the user confirms per app.
+- F-18.2 Closing first sends a normal quit (`terminate()`), so apps can ask to save. Apps that do not quit within 10 s are listed; CahVeil MUST NOT force-terminate unless the user confirms per app.
 - F-18.3 An optional "Close inactive protected apps after N minutes" setting (MakLock's auto-close) MAY reuse the same path, off by default, with a warning about unsaved work.
 
 **Events:** `appsHiddenOnQuit`, `appsClosedOnQuit`, `appCloseRefused`.

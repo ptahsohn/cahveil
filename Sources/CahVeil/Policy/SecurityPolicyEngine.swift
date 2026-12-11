@@ -14,7 +14,8 @@ enum NonLockableApps {
         "com.apple.loginwindow",
         "com.apple.SecurityAgent",
         "com.apple.coreautha",
-        "com.cahvaultlock.app",
+        "com.cahveil.app",
+        "com.cahvaultlock.app",   // the app's name before the CahVeil rename
     ]
 
     static func contains(_ bundleIdentifier: String) -> Bool {
@@ -346,11 +347,11 @@ extension PrivilegedAction {
 
     var authReason: String {
         switch self {
-        case .quit: "quit CahVaultLock"
-        case .pause: "pause CahVaultLock protection"
-        case .resume: "resume CahVaultLock protection"
-        case .delist: "remove an app from CahVaultLock protection"
-        case .editSettings: "change CahVaultLock security settings"
+        case .quit: "quit CahVeil"
+        case .pause: "pause CahVeil protection"
+        case .resume: "resume CahVeil protection"
+        case .delist: "remove an app from CahVeil protection"
+        case .editSettings: "change CahVeil security settings"
         }
     }
 }

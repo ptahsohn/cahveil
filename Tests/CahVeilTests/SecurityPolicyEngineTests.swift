@@ -1,5 +1,5 @@
 import XCTest
-@testable import CahVaultLock
+@testable import CahVeil
 
 /// Engine transition tests (TEST-PLAN §4.1, T-ENG-*). The engine is pure, so each
 /// test builds a state, feeds events with explicit times and checks the commands.
@@ -244,7 +244,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
     func testPrivilegedActionWithoutFreshAuthRequestsAuthentication() {
         var engine = makeEngine()
         let commands = engine.handle(.privilegedActionRequested(.quit), at: t0)
-        XCTAssertEqual(commands, [.requestAuthentication(requestID: id(1), purpose: .privileged(.quit), reason: "quit CahVaultLock")])
+        XCTAssertEqual(commands, [.requestAuthentication(requestID: id(1), purpose: .privileged(.quit), reason: "quit CahVeil")])
         let done = engine.handle(.authCompleted(requestID: id(1), outcome: .success), at: t0)
         XCTAssertEqual(done.last, .performPrivilegedAction(.quit))
     }

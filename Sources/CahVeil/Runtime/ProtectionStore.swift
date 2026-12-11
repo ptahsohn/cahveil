@@ -9,15 +9,27 @@ final class ProtectionStore: ObservableObject {
     @Published private(set) var applications: [ProtectedApplication] = [] { didSet { save() } }
 
     private let defaults: UserDefaults
-    private let applicationsKey = "cahvaultlock.protectedApplications"
-    private let pausedUntilKey = "cahvaultlock.pausedUntil"
+    private let applicationsKey = "cahveil.protectedApplications"
+    private let pausedUntilKey = "cahveil.pausedUntil"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        Self.migrateFromCahVaultLock(into: defaults, key: applicationsKey)
         if let data = defaults.data(forKey: applicationsKey),
            let decoded = try? JSONDecoder().decode([ProtectedApplication].self, from: data) {
-            applications = decoded.filter { !NonLockableApps.contains($0.bundleIdentifier) }
+            // Assign the wrapper directly: loading must not write back (a launch-argument
+            // override, as the smoke test uses, would otherwise become a saved setting).
+            _applications = Published(initialValue: decoded.filter { !NonLockableApps.contains($0.bundleIdentifier) })
         }
+    }
+
+    /// The app was called CahVaultLock (bundle id com.cahvaultlock.app) before it was
+    /// renamed CahVeil. Copy its protected-app list once so users keep their setup.
+    static func migrateFromCahVaultLock(into defaults: UserDefaults, key: String,
+                                        legacy: UserDefaults? = UserDefaults(suiteName: "com.cahvaultlock.app")) {
+        guard defaults.data(forKey: key) == nil,
+              let old = legacy?.data(forKey: "cahvaultlock.protectedApplications") else { return }
+        defaults.set(old, forKey: key)
     }
 
     var policies: [AppPolicy] {

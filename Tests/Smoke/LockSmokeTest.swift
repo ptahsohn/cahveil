@@ -1,6 +1,6 @@
 import AppKit
 // Automated smoke checks for the parts of the bypass suite that need no keystrokes.
-// Uses TextEdit as the protected app. Usage: smoke <path-to-CahVaultLock-binary> <trace-file>
+// Uses TextEdit as the protected app. Usage: smoke <path-to-CahVeil-binary> <trace-file>
 func pause(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
 func textEdit() -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first }
 func cvlWindows(pid: pid_t) -> [(layer: Int, w: Double)] {
@@ -16,7 +16,7 @@ let policy = #"[{"bundleIdentifier":"com.apple.TextEdit","displayName":"TextEdit
 let hex = Data(policy.utf8).map { String(format: "%02x", $0) }.joined()
 let cvl = Process()
 cvl.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
-cvl.arguments = ["-cahvaultlock.protectedApplications", "<\(hex)>"]
+cvl.arguments = ["-cahveil.protectedApplications", "<\(hex)>"]
 cvl.environment = ["CVL_TRACE_FILE": CommandLine.arguments[2]]
 try! cvl.run(); pause(2.5)
 let cvlPid = cvl.processIdentifier

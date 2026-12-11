@@ -1,5 +1,5 @@
 import XCTest
-@testable import CahVaultLock
+@testable import CahVeil
 
 final class PrivacyModeTests: XCTestCase {
     func testAllAdaptiveModesAreAvailable() {

@@ -137,7 +137,7 @@ enum PolicyCommand: Equatable, Sendable {
     case presentCurtain(AppRef, appearance: PrivacyMode)
     case updateCard(CardStatus)
     case dismissCurtain
-    /// Bring the lock card back to the front and make CahVaultLock the active app.
+    /// Bring the lock card back to the front and make CahVeil the active app.
     case focusLockCard
     case requestAuthentication(requestID: UUID, purpose: AuthPurpose, reason: String)
     case cancelAuthentication(requestID: UUID)

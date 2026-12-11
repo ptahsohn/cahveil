@@ -41,15 +41,15 @@ enum PrivacyMode: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .minimal: "Minimal"
-        case .balanced: "Balanced"
-        case .maximum: "Maximum"
+        case .minimal: "Card only"
+        case .balanced: "Veil"
+        case .maximum: "Blackout"
         }
     }
     var subtitle: String {
         switch self {
         case .minimal: "Lock card only"
-        case .balanced: "Lock card over a dimmed screen"
+        case .balanced: "Lock card over a frosted veil on every display"
         case .maximum: "Lock card over an opaque cover on every display"
         }
     }
