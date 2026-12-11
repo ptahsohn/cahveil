@@ -12,6 +12,7 @@ struct SettingsRootView: View {
         VStack(alignment: .leading, spacing: 16) {
             header
             lockBanner
+            if runtime.inputGuardStatus != .running { inputGuardBanner }
             Divider()
             Text("Protected applications").font(.headline)
             appList
@@ -51,6 +52,26 @@ struct SettingsRootView: View {
                 .frame(width: 110)
             }
         }
+    }
+
+    /// F-01.9 onboarding: the keyboard guard needs Accessibility access.
+    private var inputGuardBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "keyboard.badge.exclamationmark").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Full-screen protection is off").font(.callout.weight(.semibold))
+                Text(runtime.inputGuardStatus == .failed
+                     ? "macOS stopped the keyboard guard. Restart CahVeil to try again."
+                     : "macOS can't hide full-screen apps. Allow CahVeil under Accessibility so a locked app gets no typing or clicks.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if runtime.inputGuardStatus != .failed {
+                Button("Allow…") { InputGuard.requestPermission() }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.08)))
     }
 
     private var lockBanner: some View {

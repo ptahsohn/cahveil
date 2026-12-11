@@ -11,7 +11,7 @@ import LocalAuthenticationEmbeddedUI
 /// If the app cannot be hidden, the runtime escalates to Blackout (fail closed).
 ///
 /// Window levels keep system dialogs usable: the card at the pop-up level (101),
-/// Blackout at 999. The macOS Touch ID / password dialog sits at 1000, so it always
+/// Blackout just under it at 100 (above the Dock and menu bar). The macOS Touch ID / password dialog sits at 1000, so it always
 /// appears above CahVeil. The card joins every Space so it never strands on another one.
 /// The engine decides when; this service only draws.
 @MainActor
@@ -26,6 +26,7 @@ final class PrivacyShieldService {
     private var appearance: PrivacyMode = .minimal
 
     var isPresented: Bool { card != nil }
+    var isFullCover: Bool { isPresented && appearance == .maximum }
 
     /// Returns false if nothing could be drawn (no screens); the engine then fails closed.
     @discardableResult
@@ -59,16 +60,30 @@ final class PrivacyShieldService {
     func attach(_ context: LAContext?) {
         model.authContext = context
         card?.setAuthenticationContext(context)
-        // With no context the macOS password dialog is about to appear: never take focus from it.
-        if context != nil { focus() }
+        if context != nil {
+            raiseCard()
+            focus()
+        } else {
+            // The macOS password dialog is about to appear: drop the card to a normal
+            // window level and send it back, so the dialog is unmistakably on top.
+            card?.level = .normal
+            card?.orderBack(nil)
+        }
     }
 
     func update(_ status: CardStatus) {
         model.status = status
+        raiseCard()
         if status != .authenticating {
             model.authContext = nil
             card?.setAuthenticationContext(nil)
         }
+    }
+
+    private func raiseCard() {
+        guard let card, card.level != .popUpMenu else { return }
+        card.level = .popUpMenu
+        card.orderFrontRegardless()
     }
 
     /// Fail closed: cover every display opaquely, whatever the chosen mode.
@@ -127,7 +142,7 @@ final class PrivacyShieldService {
 private final class BackdropPanel: NSPanel {
     init(frame: CGRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = NSWindow.Level(rawValue: 999)
+        level = NSWindow.Level(rawValue: 100) // under the card (101), over the Dock and menu bar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = true
         backgroundColor = NSColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1)

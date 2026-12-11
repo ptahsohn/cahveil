@@ -157,7 +157,7 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 
 ### Automated smoke run
 
-`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, card only, one prompt, locked app never frontmost) and F-01.8 (switching away keeps the app hidden and the card in place) without keystrokes. It uses a launch-argument override, so real settings are untouched. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
+`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, card only, one prompt, locked app never frontmost) and F-01.8 (switching away keeps the app hidden and the card in place) without keystrokes. It uses a launch-argument override, so real settings are untouched. A second phase (F-01.9) opens a temporary TextEdit document in full screen, locks it, and checks the keyboard guard is running, the app is hidden or covered, and keys sent to TextEdit are dropped, with a control run after CahVeil quits showing the same keys do arrive. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
 
 ## 6. Manual compatibility matrix
 

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 // Automated smoke checks for the parts of the bypass suite that need no keystrokes.
 // Uses TextEdit as the protected app. Usage: smoke <path-to-CahVeil-binary> <trace-file>
 func pause(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
@@ -56,7 +57,70 @@ textEdit()?.activate(); pause(2)
 check("B-06 relock after abandon", textEdit()?.isHidden == true && cvlWindows(pid: cvlPid).contains { $0.layer == 101 },
       "hidden=\(textEdit()?.isHidden ?? false)")
 
-// Clean up
+// Clean up phase 1
 cvl.terminate(); pause(1)
-if !wasRunning { textEdit()?.unhide(); _ = textEdit()?.terminate() }
+if !wasRunning { textEdit()?.unhide(); _ = textEdit()?.terminate(); pause(1.5) }
+
+// Phase 2 / F-01.9: a full-screen app that macOS will not hide gets no keystrokes.
+// Skipped if TextEdit was already open (never touch the user's own documents).
+func axText(_ pid: pid_t) -> String? {
+    var focused: CFTypeRef?, value: CFTypeRef?
+    let app = AXUIElementCreateApplication(pid)
+    guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+          AXUIElementCopyAttributeValue(focused as! AXUIElement, kAXValueAttribute as CFString, &value) == .success else { return nil }
+    return value as? String
+}
+func setFullScreen(_ pid: pid_t, _ on: Bool) {
+    var value: CFTypeRef?
+    let app = AXUIElementCreateApplication(pid)
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+          let windows = value as? [AXUIElement] else { return }
+    for w in windows { AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse) }
+}
+if wasRunning || !AXIsProcessTrusted() {
+    print("SKIP F-01.9 full screen (TextEdit was already open, or this shell lacks Accessibility)")
+} else {
+    let doc = FileManager.default.temporaryDirectory.appendingPathComponent("cahveil-smoke-\(getpid()).txt")
+    try! "smoke".write(to: doc, atomically: true, encoding: .utf8)
+    let o = Process(); o.executableURL = URL(fileURLWithPath: "/usr/bin/open"); o.arguments = ["-a", "TextEdit", doc.path]
+    try! o.run(); o.waitUntilExit(); pause(2.5)
+    if let te = textEdit() {
+        setFullScreen(te.processIdentifier, true); pause(3)
+        let cvl2 = Process()
+        cvl2.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+        cvl2.arguments = ["-cahveil.protectedApplications", "<\(hex)>"]
+        cvl2.environment = ["CVL_TRACE_FILE": CommandLine.arguments[2]]
+        try! cvl2.run(); pause(3)
+        te.activate(); pause(2.5)
+        let trace = (try? String(contentsOfFile: CommandLine.arguments[2], encoding: .utf8)) ?? ""
+        check("F-01.9 keyboard guard on", trace.contains("inputGuard running"), "guard running=\(trace.contains("inputGuard running"))")
+        let covered = te.isHidden || cvlWindows(pid: cvl2.processIdentifier).contains { $0.layer == 100 }
+        let card = cvlWindows(pid: cvl2.processIdentifier).contains { $0.layer == 101 }
+        check("F-01.9 full screen covered", covered && card, "hidden=\(te.isHidden) cover/card=\(covered)/\(card)")
+        // Type straight at TextEdit's process (never at whatever app is in front).
+        // These events still pass through session event taps, so the guard must drop them.
+        for _ in 0..<3 {
+            CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: true)?.postToPid(te.processIdentifier)
+            CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: false)?.postToPid(te.processIdentifier)
+            pause(0.1)
+        }
+        pause(0.8)
+        let text = axText(te.processIdentifier) ?? "(unreadable)"
+        check("F-01.9 no keystrokes", !text.contains("z"), "document text=\"\(text.prefix(20))\"")
+        // Control: once CahVeil has quit, the same keys must arrive (proves the check can fail).
+        cvl2.terminate(); pause(1)
+        te.unhide(); pause(0.8)
+        for _ in 0..<3 {
+            CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: true)?.postToPid(te.processIdentifier)
+            CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: false)?.postToPid(te.processIdentifier)
+            pause(0.1)
+        }
+        pause(0.8)
+        let after = axText(te.processIdentifier) ?? "(unreadable)"
+        print("INFO control without CahVeil: document text=\"\(after.prefix(20))\" (keys \(after.contains("z") ? "arrive" : "did not arrive"); if they did not, the check above proves nothing)")
+        setFullScreen(te.processIdentifier, false); pause(1.5)
+        te.unhide(); _ = te.forceTerminate()
+    }
+    try? FileManager.default.removeItem(at: doc)
+}
 print("\n\(results.filter { $0.1 }.count)/\(results.count) checks passed")

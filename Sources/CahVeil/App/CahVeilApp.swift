@@ -60,6 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
         statusItem.isEnabled = false
         menu.addItem(statusItem)
+        if runtime.inputGuardStatus != .running {
+            let guardItem = item(runtime.inputGuardStatus == .failed
+                                 ? "Keyboard guard stopped (full-screen apps less protected)"
+                                 : "Enable Full-Screen Protection…", #selector(enableInputGuard))
+            menu.addItem(guardItem)
+        }
         menu.addItem(.separator())
         menu.addItem(item("Open CahVeil Settings…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
@@ -88,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
+    @objc private func enableInputGuard() { InputGuard.requestPermission() }
     @objc private func openSettings() { SettingsWindowController.shared.show() }
     @objc private func resume() { runtime.request(.resume) }
     @objc private func pause15() { runtime.request(.pause(.minutes(15))) }

@@ -120,6 +120,7 @@ A per-app override stores only the fields the user changed (`nil` means inherit)
 | `WorkspaceMonitor` | Launch, activate, deactivate, terminate, no-windows detection, startup scan | Observers inside `ProtectionCoordinator` | `NSWorkspace` notifications, `CGWindowListCopyWindowInfo` |
 | `SystemStateMonitor` | Sleep, wake, screen lock, screen saver, session switch | new | `NSWorkspace.willSleep/didWake/sessionDidResignActive`, distributed `com.apple.screenIsLocked` |
 | `IdleMonitor` | Idle seconds polling, threshold events | new | `CGEventSource.secondsSinceLastEventType(.combinedSessionState, …)` |
+| `InputGuard` | Drops keys, clicks and scrolls aimed at a locked app's process (F-01.9) | new | Active `CGEventTap` at the annotated session tap, with watchdog fail-safes |
 | `HotkeyService` | Quick Lock and emergency recovery shortcuts | new | Carbon `RegisterEventHotKey` (no Accessibility permission needed) |
 | `AuthenticationService` | Runs one auth request at a time through providers | `AuthenticationService` | `LAContext`, Keychain |
 | ↳ `DeviceOwnerProvider` | Touch ID with Mac password fallback | current behaviour | `.deviceOwnerAuthentication` |
@@ -181,7 +182,7 @@ Details and the migration from the 0.1 UserDefaults key are in [DATA-MODELS §6]
 | Permission | Needed for | Milestone | If denied |
 |---|---|---|---|
 | none | Activation monitoring, hide, curtain, Touch ID | 0.1 | n/a |
-| Accessibility | Per-window tracking and exclusions | 0.5 | Fall back to curtain-only; show degraded notice |
+| Accessibility | Keyboard and mouse guard for locked apps (F-01.9, 0.1); per-window tracking and exclusions (0.5) | 0.1 | Hide and cover only; exit full screen as a fallback is unavailable too; Settings and menu show "Enable Full-Screen Protection" |
 | Camera (`NSCameraUsageDescription`, `com.apple.security.device.camera` with hardened runtime) | Intruder snapshot, face prototype | 0.4 / 0.6 | Feature off; locking unaffected |
 | Background item approval | Recovery agent, launch at login | 0.2 / 0.3 | Degraded banner; protection works while the app runs |
 | Screen Recording | Not planned. Avoid. | n/a | n/a |

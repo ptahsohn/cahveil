@@ -49,6 +49,10 @@ open CahVeil.xcodeproj
 
 Select the CahVeil scheme and build. For development, run locally from Xcode. Do not distribute until signing, notarization, permission prompts, recovery and bypass-resistance testing are complete.
 
+## Full-screen protection
+
+macOS cannot always hide an app, for example some full-screen windows. CahVeil's keyboard guard then drops every keystroke, click and scroll aimed at a locked app, and covers the screen under the lock card. The guard needs **Accessibility** access (System Settings > Privacy & Security > Accessibility); choose "Enable Full-Screen Protection…" in the CahVeil menu. Without it, CahVeil still hides and covers apps, but a window macOS refuses to hide could still receive typing. Because local builds are ad-hoc signed, macOS treats each new build as a different app: after installing a new DMG, remove CahVeil from the Accessibility list and add it again.
+
 ## Privacy modes
 
 A locked app stays hidden, so it never shows on screen, in Mission Control or in App Exposé. **Card only** (default) shows just the CahVeil unlock card, on whichever Space you are on; the app comes back only after Touch ID or your password. **Blackout** also covers every display. If an app refuses to hide, CahVeil switches to Blackout on its own. Touch ID works inside the card; "Use Password" opens the macOS password dialog above the card. Clicking the app in the Dock, a notification, Cmd+Tab or `open -a` re-hides it straight away, and switching to another app leaves the card in place until you unlock or choose Not Now. (The earlier frosted "Veil" mode was retired; saved apps that used it now use Card only.)

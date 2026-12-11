@@ -11,6 +11,8 @@ final class PolicyRuntime: ObservableObject {
     @Published private(set) var mode: ProtectionMode = .active
     @Published private(set) var degraded: DegradedReason?
     @Published private(set) var settingsUnlockedUntil: Date?
+    /// Whether the keyboard and mouse filter for locked apps is working (F-01.9).
+    @Published private(set) var inputGuardStatus: InputGuard.Status = .off
 
     /// Called once the engine has authorised a quit.
     var onQuitAuthorised: (() -> Void)?
@@ -64,6 +66,13 @@ final class PolicyRuntime: ObservableObject {
             }
         }
         shield.onNotNow = { [weak self] in self?.send(.lockCardDismissed) }
+        InputGuard.shared.onStatusChange = { [weak self] status in
+            self?.inputGuardStatus = status
+            #if DEBUG
+            self?.debugNote("inputGuard \(status)")
+            #endif
+        }
+        InputGuard.shared.start()
         HotkeyService.shared.registerEmergencyRecovery { [weak self] in self?.send(.emergencyRecoveryRequested) }
 
         observeWorkspace()
@@ -103,6 +112,16 @@ final class PolicyRuntime: ObservableObject {
             mode = engine.state.mode
             degraded = engine.state.degraded
         }
+        syncInputGuard()
+    }
+
+    /// Every tracked app that is not unlocked gets no keyboard or mouse input.
+    private func syncInputGuard() {
+        let pids = engine.isPaused ? [] : Set(engine.state.apps.values.compactMap { app -> pid_t? in
+            if case .unlocked = app.lock { return nil }
+            return app.ref.pid
+        })
+        InputGuard.shared.setLocked(pids)
     }
 
     private func execute(_ command: PolicyCommand) {
@@ -242,22 +261,41 @@ final class PolicyRuntime: ObservableObject {
     }
 
     /// Some launch paths (`open -a`, Dock clicks during app launch) unhide the app
-    /// again right after we hide it. Re-check briefly and hide again while it is
-    /// still locked, so it never stays visible behind the curtain (F-01.4).
+    /// again right after we hide it, and macOS ignores `hide()` for full-screen windows,
+    /// which live in their own Space. Re-check briefly and hide again while the app is
+    /// locked. If it is still on screen, fail closed (F-01.4, F-01.9):
+    /// - show the lock card for it if it is in front,
+    /// - cover every display (the cover joins full-screen Spaces),
+    /// - if the input filter is not running, take its windows out of full screen and hide again.
     private func verifyHidden(_ ref: AppRef) {
         for delay in [0.15, 0.5, 1.2] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, let app = self.running(ref), !app.isHidden else { return }
-                if case .unlocked = self.engine.lockState(of: ref.bundleIdentifier) { return }
-                guard self.engine.lockState(of: ref.bundleIdentifier) != nil, !self.engine.isPaused else { return }
+                guard let self, let app = self.running(ref), self.isStillLocked(ref) else { return }
+                let visible = !app.isHidden || WindowInspector.hasOnScreenWindows(pid: app.processIdentifier)
+                guard visible else { return }
                 app.hide()
-                // Last check and still visible: fail closed with an opaque cover.
-                if delay == 1.2, self.engine.state.curtainApp == ref.bundleIdentifier {
+                guard delay >= 0.5 else { return }
+                if self.engine.state.curtainApp != ref.bundleIdentifier, app.isActive {
+                    self.send(.appActivated(ref)) // brings up the card for it
+                }
+                if self.engine.state.curtainApp == ref.bundleIdentifier, !self.shield.isFullCover {
                     self.shield.escalateToFullCover()
                     SecurityEventLog.record(.init(.degradedEntered, ref.bundleIdentifier, ["reason": "hideFailed"]))
                 }
+                if delay == 1.2, self.inputGuardStatus != .running, FullScreenControl.exitFullScreen(pid: app.processIdentifier) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                        guard let self, self.isStillLocked(ref) else { return }
+                        self.running(ref)?.hide()
+                    }
+                }
             }
         }
+    }
+
+    private func isStillLocked(_ ref: AppRef) -> Bool {
+        guard let state = engine.lockState(of: ref.bundleIdentifier), !engine.isPaused else { return false }
+        if case .unlocked = state { return false }
+        return true
     }
 
     /// Where the app's windows are, for placing the lock card. Frames are remembered from
@@ -292,8 +330,12 @@ final class PolicyRuntime: ObservableObject {
     /// Development aid: set CVL_TRACE_FILE to a path to append every event and the
     /// commands it produced. Compiled out of Release builds.
     private func debugTrace(_ event: PolicyEvent, _ commands: [PolicyCommand]) {
+        debugNote("\(event)\n" + commands.map { "    -> \($0)\n" }.joined(), raw: true)
+    }
+
+    private func debugNote(_ text: String, raw: Bool = false) {
         guard let path = ProcessInfo.processInfo.environment["CVL_TRACE_FILE"] else { return }
-        let line = "\(Date()) \(event)\n" + commands.map { "    -> \($0)\n" }.joined()
+        let line = "\(Date()) " + text + (raw ? "" : "\n")
         if let handle = FileHandle(forWritingAtPath: path) {
             handle.seekToEndOfFile(); handle.write(Data(line.utf8)); try? handle.close()
         } else {
