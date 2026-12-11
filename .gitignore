@@ -4,3 +4,8 @@ dist/
 *.xcodeproj/
 xcuserdata/
 DerivedData/
+dist/
+build/
+*.dmg
+.DS_Store
+DerivedData/
