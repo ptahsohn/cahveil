@@ -86,7 +86,10 @@ struct SecurityPolicyEngine {
         case .appDeactivated(let ref):
             deactivated(ref, &out)
         case .appTerminated(let id):
-            if state.curtainApp == id { collapseCurtain(&out) }
+            if state.curtainApp == id {
+                out.append(.record(.init(.lockAbandoned, id, ["reason": "appQuit"])))
+                collapseCurtain(&out)
+            }
             if case .unlocked = state.apps[id]?.lock {
                 out.append(.record(.init(.unlockClearedOnQuit, id)))
             }
@@ -98,6 +101,7 @@ struct SecurityPolicyEngine {
             }
         case .unlockRequested(let id):
             guard !isPaused, state.curtainApp == id, let app = state.apps[id], app.lock == .locked else { break }
+            out.append(.record(.init(.lockReasserted, id, ["reason": "unlockRetry"])))
             beginAuthentication(for: app.ref, now, &out)
         case .authCompleted(let requestID, let outcome):
             authCompleted(requestID, outcome, now, &out)
@@ -144,8 +148,11 @@ struct SecurityPolicyEngine {
             next[policy.bundleIdentifier] = policy
         }
         state.policies = next
-        for id in state.apps.keys where next[id] == nil {
-            if state.curtainApp == id { collapseCurtain(&out) }
+        for id in state.apps.keys.sorted() where next[id] == nil {
+            if state.curtainApp == id {
+                out.append(.record(.init(.lockAbandoned, id, ["reason": "delisted"])))
+                collapseCurtain(&out)
+            }
             state.apps[id] = nil
         }
     }
@@ -170,7 +177,7 @@ struct SecurityPolicyEngine {
 
         switch app.lock {
         case .unlocked:
-            if let other = state.curtainApp, other != id { collapseCurtain(&out) }
+            if let other = state.curtainApp, other != id { abandonCurtain(of: other, &out) }
         case .authenticating:
             // Each re-hide makes macOS activate another app again; restart the settle window.
             out.append(.hideApp(ref))
@@ -185,7 +192,7 @@ struct SecurityPolicyEngine {
                 // again straight away, so a touch works without clicking the card first.
                 beginAuthentication(for: ref, now, &out)
             } else {
-                if state.curtainApp != nil { collapseCurtain(&out) }
+                if let other = state.curtainApp { abandonCurtain(of: other, &out) }
                 out.append(.hideApp(ref))
                 out.append(.presentCurtain(ref, appearance: state.policies[id]?.appearance ?? .minimal))
                 state.curtainApp = id
@@ -308,6 +315,13 @@ struct SecurityPolicyEngine {
         out.append(.dismissCurtain)
         out.append(.cancelTimer(.cardTimeout))
         state.curtainApp = nil
+    }
+
+    /// Another protected app took over the lock card. The previous app stays hidden
+    /// and locked; the record says why its pending unlock ended.
+    private mutating func abandonCurtain(of id: String, _ out: inout [PolicyCommand]) {
+        out.append(.record(.init(.lockAbandoned, id, ["reason": "otherAppSelected"])))
+        collapseCurtain(&out)
     }
 
     private mutating func resume(_ out: inout [PolicyCommand]) {

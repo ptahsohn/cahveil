@@ -79,7 +79,7 @@ Table-driven: `(initial state, effective policy, event, time) → (expected stat
 | T-ENG-30 | Exception expiry → locked; relaunch does not extend it | F-16.3 |
 | T-ENG-31 | Crash-loop guard → safe mode | F-10.7 |
 
-**Invariants (T-ENG-INV):** property-based runs feed random event sequences (seeded, 10 000 sequences per run) and check invariants I-1 to I-5 from [SECURITY-STATES §1](SECURITY-STATES.md#1-per-app-lock-lifecycle) after every step, plus: no `unhideAndActivate` is ever emitted for an app that is not `Unlocked`; every state change emits exactly one `recordEvent`.
+**Invariants (T-ENG-INV):** property-based runs feed random event sequences (seeded, 10 000 sequences per run) and check invariants I-1 to I-5 from [SECURITY-STATES §1](SECURITY-STATES.md#1-per-app-lock-lifecycle) after every step, plus: no `unhideAndActivate` is ever emitted for an app that is not `Unlocked`; every lock-state change, curtain change and mode change emits at least one `record` that names the app (or a global pause/resume record). "At least one" rather than "exactly one" because a successful unlock deliberately records both `authSucceeded` and `unlockGranted`. A self-test proves the checker flags each rule. I-5 joins the run when sleep, screen lock and Quick Lock events exist (0.2, 0.3).
 
 **Determinism (T-ENG-DET):** replay recorded event logs twice and compare command streams byte for byte.
 
