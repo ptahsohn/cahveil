@@ -68,7 +68,11 @@ struct SecurityPolicyEngine {
             for ref in refs where isProtected(ref.bundleIdentifier) {
                 if let existing = state.apps[ref.bundleIdentifier], existing.ref.pid == ref.pid { continue }
                 track(ref, lock: .locked)
-                guard !isPaused else { continue }
+                // While paused nothing is hidden, but the reset of any earlier unlock is still logged.
+                guard !isPaused else {
+                    out.append(.record(.init(.startupScanLocked, ref.bundleIdentifier, ["reason": "paused"])))
+                    continue
+                }
                 out.append(.hideApp(ref))
                 out.append(.record(.init(.startupScanLocked, ref.bundleIdentifier)))
             }
@@ -78,7 +82,10 @@ struct SecurityPolicyEngine {
             // reset a lock that is already in progress for the same process.
             if state.apps[ref.bundleIdentifier]?.ref.pid == ref.pid { break }
             track(ref, lock: .locked)
-            guard !isPaused else { break }
+            guard !isPaused else {
+                out.append(.record(.init(.appLaunchedProtected, ref.bundleIdentifier, ["reason": "paused"])))
+                break
+            }
             out.append(.hideApp(ref))
             out.append(.record(.init(.appLaunchedProtected, ref.bundleIdentifier)))
         case .appActivated(let ref):

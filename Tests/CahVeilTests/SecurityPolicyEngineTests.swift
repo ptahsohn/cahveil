@@ -402,6 +402,20 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertNil(engine.state.curtainApp)
     }
 
+    /// Found by the invariant run: while paused, a startup scan listing two WhatsApp
+    /// processes reset an unlocked one to locked with nothing in the log.
+    func testPausedScanAndLaunchStillRecordWithoutHiding() {
+        var engine = makeEngine()
+        unlock(&engine, whatsapp, at: t0)
+        _ = engine.handle(.privilegedActionRequested(.pause(.untilNextLogin)), at: t0)
+        let second = AppRef(bundleIdentifier: whatsapp.bundleIdentifier, pid: 101, displayName: "WhatsApp")
+        let scan = engine.handle(.startupScan([whatsapp, second]), at: t0)
+        XCTAssertEqual(scan, [.record(.init(.startupScanLocked, whatsapp.bundleIdentifier, ["reason": "paused"]))])
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
+        let launch = engine.handle(.appLaunched(notes), at: t0)
+        XCTAssertEqual(launch, [.record(.init(.appLaunchedProtected, notes.bundleIdentifier, ["reason": "paused"]))])
+    }
+
     // MARK: - Invariants (T-ENG-INV) and determinism (T-ENG-DET)
 
     /// TEST-PLAN §4.1: 10 000 seeded random sequences, invariants checked after every step.
@@ -580,11 +594,10 @@ final class SecurityPolicyEngineTests: XCTestCase {
             let samePid = previous?.ref.pid == app.ref.pid
             // I-2: Unlocked is reachable only through a successful authentication of its own request.
             if isUnlocked(app), !(samePid && isUnlocked(previous)) {
-                guard case .authCompleted(let rid, .success) = event,
-                      samePid, previous?.lock == .authenticating(requestID: rid) else {
-                    problems.append("I-2 \(id) unlocked by \(event)")
-                    continue
-                }
+                var viaOwnRequest = false
+                if case .authCompleted(let rid, .success) = event, samePid,
+                   previous?.lock == .authenticating(requestID: rid) { viaOwnRequest = true }
+                if !viaOwnRequest { problems.append("I-2 \(id) unlocked by \(event)") }
             }
             // I-3: time passing alone never moves an app out of Locked.
             if case .timerFired = event, samePid, previous?.lock == .locked, app.lock != .locked {
