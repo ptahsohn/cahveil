@@ -25,7 +25,7 @@ Each new unsigned build counts as a new app to macOS: after updating, remove Cah
 
 Version 0.1.0, milestone 0.1 ("stabilise") in progress. Implemented so far:
 
-- **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. 40 engine tests, including a randomized invariant run over 10 000 event sequences (SECURITY-STATES I-1 to I-4 and I-6, plus "every lock change is recorded") and a byte-for-byte replay of a recorded session.
+- **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. 41 engine tests, including a randomized invariant run over 10 000 event sequences (SECURITY-STATES I-1 to I-4 and I-6, plus "every lock change is recorded") and a byte-for-byte replay of a recorded session.
 - **Hidden-app lock:** a locked app is kept hidden and only the CahVeil unlock card shows. Typing, Cmd+N and the app's menus cannot reach a hidden app.
 - **Fail closed:** locking no longer depends on finding a window.
 - **Lifecycle:** launch, activation, startup scan of running apps, termination, and "quit but still running" (Messages, Mail).
