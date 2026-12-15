@@ -30,6 +30,10 @@ final class PolicyRuntime: ObservableObject {
     private var isProcessing = false
     private var started = false
     private var preferPasswordNext = false
+    /// Per tracked process: watches `isTerminated`, because the workspace "did
+    /// terminate" notification does not always arrive (seen with WhatsApp quit by
+    /// AppleScript while hidden: the card stayed up until its 60 s timeout).
+    private var terminationWatches: [pid_t: NSKeyValueObservation] = [:]
     private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahveil.app"
 
     init(store: ProtectionStore? = nil) {
@@ -113,9 +117,45 @@ final class PolicyRuntime: ObservableObject {
             degraded = engine.state.degraded
         }
         syncInputGuard()
+        syncTerminationWatches()
         // The engine is the source of truth: with no curtain, nothing may stay on screen.
         if engine.state.curtainApp == nil, shield.isPresented { shield.dismiss() }
         if engine.state.curtainApp == nil { shield.sweepOrphans() }
+    }
+
+    /// Keeps one `isTerminated` observer per tracked process and reports any tracked
+    /// process that is already gone. Reporting a quit can only make the engine forget
+    /// an app, and a forgotten app starts locked again, so a false report fails closed.
+    private func syncTerminationWatches() {
+        let tracked = Dictionary(engine.state.apps.values.map { ($0.ref.pid, $0.ref.bundleIdentifier) },
+                                 uniquingKeysWith: { first, _ in first })
+        for pid in terminationWatches.keys where tracked[pid] == nil {
+            terminationWatches.removeValue(forKey: pid)?.invalidate()
+        }
+        var gone: [(pid_t, String)] = []
+        for (pid, id) in tracked where terminationWatches[pid] == nil {
+            guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
+                gone.append((pid, id))
+                continue
+            }
+            terminationWatches[pid] = app.observe(\.isTerminated, options: [.new]) { [weak self] app, _ in
+                guard app.isTerminated else { return }
+                Task { @MainActor in self?.processTerminated(pid: pid, bundleIdentifier: id) }
+            }
+        }
+        // `send` is still mid-event here (re-entrant sends would only queue), so report next turn.
+        for (pid, id) in gone {
+            Task { @MainActor [weak self] in self?.processTerminated(pid: pid, bundleIdentifier: id) }
+        }
+    }
+
+    /// One path for both signals (notification and observer), so a quit is reported
+    /// once, and a late report for an old process never clears a newer one.
+    private func processTerminated(pid: pid_t, bundleIdentifier id: String) {
+        terminationWatches.removeValue(forKey: pid)?.invalidate()
+        lastWindowFrames[pid] = nil
+        guard engine.state.apps[id]?.ref.pid == pid else { return }
+        send(.appTerminated(bundleIdentifier: id))
     }
 
     /// Every tracked app that is not unlocked gets no keyboard or mouse input.
@@ -254,8 +294,7 @@ final class PolicyRuntime: ObservableObject {
         apps(NSWorkspace.didTerminateApplicationNotification)
             .sink { [weak self] app in
                 guard let id = app.bundleIdentifier else { return }
-                self?.lastWindowFrames[app.processIdentifier] = nil
-                self?.send(.appTerminated(bundleIdentifier: id))
+                self?.processTerminated(pid: app.processIdentifier, bundleIdentifier: id)
             }
             .store(in: &subscriptions)
     }
