@@ -30,18 +30,11 @@ final class PolicyRuntime: ObservableObject {
     private var isProcessing = false
     private var started = false
     private var preferPasswordNext = false
-    /// Per tracked process: watches `isTerminated`, because the workspace "did
-    /// terminate" notification does not always arrive (seen with WhatsApp quit by
-    /// AppleScript while hidden: the card stayed up until its 60 s timeout).
-    /// The watch keeps the `NSRunningApplication` alive: an observation does not retain
-    /// the object it observes, and releasing an observed object crashes in objc_msgSend.
-    private struct TerminationWatch {
-        let app: NSRunningApplication
-        let observation: NSKeyValueObservation
-    }
-    private var terminationWatches: [pid_t: TerminationWatch] = [:]
-    /// While a lock card is up, check once a second that its app still exists, in case
-    /// neither the notification nor the observer fires.
+    /// Once a second while any app is tracked, check that its process still exists:
+    /// the workspace "did terminate" notification does not always arrive (seen with
+    /// WhatsApp quit by AppleScript while hidden: the card stayed up until its 60 s
+    /// timeout). Plain polling, no KVO on NSRunningApplication: observing `isTerminated`
+    /// crashed when the observed object was deallocated.
     private var liveCheckTimer: Timer?
     private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahveil.app"
 
@@ -126,7 +119,7 @@ final class PolicyRuntime: ObservableObject {
             degraded = engine.state.degraded
         }
         syncInputGuard()
-        syncTerminationWatches()
+        syncLiveCheck()
         // The engine is the source of truth: with no curtain, nothing may stay on screen.
         if engine.state.curtainApp == nil, shield.isPresented { shield.dismiss() }
         if engine.state.curtainApp == nil { shield.sweepOrphans() }
@@ -135,26 +128,14 @@ final class PolicyRuntime: ObservableObject {
     /// Keeps one `isTerminated` observer per tracked process and reports any tracked
     /// process that is already gone. Reporting a quit can only make the engine forget
     /// an app, and a forgotten app starts locked again, so a false report fails closed.
-    private func syncTerminationWatches() {
-        let tracked = trackedProcesses()
-        for pid in terminationWatches.keys where tracked[pid] == nil {
-            terminationWatches.removeValue(forKey: pid)?.observation.invalidate()
-        }
-        for (pid, id) in tracked where terminationWatches[pid] == nil {
-            guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { continue }
-            let observation = app.observe(\.isTerminated, options: [.new]) { [weak self] app, _ in
-                guard app.isTerminated else { return }
-                Task { @MainActor in self?.processTerminated(pid: pid, bundleIdentifier: id) }
-            }
-            terminationWatches[pid] = TerminationWatch(app: app, observation: observation)
-        }
-        if engine.state.curtainApp != nil, liveCheckTimer == nil {
+    private func syncLiveCheck() {
+        if !engine.state.apps.isEmpty, liveCheckTimer == nil {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.reportGoneProcesses() }
             }
             RunLoop.main.add(timer, forMode: .common)
             liveCheckTimer = timer
-        } else if engine.state.curtainApp == nil {
+        } else if engine.state.apps.isEmpty {
             liveCheckTimer?.invalidate()
             liveCheckTimer = nil
         }
@@ -162,23 +143,19 @@ final class PolicyRuntime: ObservableObject {
         Task { @MainActor [weak self] in self?.reportGoneProcesses() }
     }
 
-    private func trackedProcesses() -> [pid_t: String] {
-        Dictionary(engine.state.apps.values.map { ($0.ref.pid, $0.ref.bundleIdentifier) },
-                   uniquingKeysWith: { first, _ in first })
-    }
-
-    /// Reports every tracked process that no longer exists.
+    /// Reports every tracked process that no longer exists (`kill` with signal 0 only
+    /// checks the pid). A wrong "gone" only makes the engine forget the app, which
+    /// locks it again on its next activation, so it fails closed.
     private func reportGoneProcesses() {
-        for (pid, id) in trackedProcesses() {
-            if let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated { continue }
+        let tracked = engine.state.apps.values.map { ($0.ref.pid, $0.ref.bundleIdentifier) }
+        for (pid, id) in tracked where kill(pid, 0) != 0 && errno == ESRCH {
             processTerminated(pid: pid, bundleIdentifier: id)
         }
     }
 
-    /// One path for both signals (notification and observer), so a quit is reported
+    /// One path for both signals (notification and poll), so a quit is reported
     /// once, and a late report for an old process never clears a newer one.
     private func processTerminated(pid: pid_t, bundleIdentifier id: String) {
-        terminationWatches.removeValue(forKey: pid)?.observation.invalidate()
         lastWindowFrames[pid] = nil
         guard engine.state.apps[id]?.ref.pid == pid else { return }
         send(.appTerminated(bundleIdentifier: id))
