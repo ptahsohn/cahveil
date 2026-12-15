@@ -9,16 +9,30 @@ final class ProtectionStore: ObservableObject {
     @Published private(set) var applications: [ProtectedApplication] = [] { didSet { save() } }
 
     private let defaults: UserDefaults
+    private let domainName: String
+    private let allowsLaunchOverrides: Bool
+    private let launchArguments: [String: Any]
     private let applicationsKey = "cahveil.protectedApplications"
     private let pausedUntilKey = "cahveil.pausedUntil"
 
-    init(defaults: UserDefaults = .standard) {
+    /// - Parameters:
+    ///   - domainName: the defaults domain that holds saved settings (the bundle ID for
+    ///     `.standard`, the suite name for a suite).
+    ///   - allowsLaunchOverrides: false in Release: a value given as a launch argument
+    ///     (`-cahveil.protectedApplications …`) is ignored and the saved value is used.
+    init(defaults: UserDefaults = .standard,
+         domainName: String = Bundle.main.bundleIdentifier ?? "com.cahveil.app",
+         allowsLaunchOverrides: Bool = BuildFlags.allowsLaunchOverrides,
+         launchArguments: [String: Any] = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)) {
         self.defaults = defaults
+        self.domainName = domainName
+        self.allowsLaunchOverrides = allowsLaunchOverrides
+        self.launchArguments = launchArguments
         // Unit tests run inside the app; they must never read or write real settings.
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        if !BuildFlags.isHostingUnitTests {
             Self.migrateFromCahVaultLock(into: defaults, key: applicationsKey)
         }
-        if let data = defaults.data(forKey: applicationsKey),
+        if let data = storedValue(forKey: applicationsKey) as? Data,
            let decoded = try? JSONDecoder().decode([ProtectedApplication].self, from: data) {
             // Assign the wrapper directly: loading must not write back (a launch-argument
             // override, as the smoke test uses, would otherwise become a saved setting).
@@ -64,7 +78,7 @@ final class ProtectionStore: ObservableObject {
     // MARK: Protection mode (one persisted flag, F-04.3)
 
     func loadMode(now: Date = Date()) -> ProtectionMode {
-        guard let until = defaults.object(forKey: pausedUntilKey) as? Date, until > now else { return .active }
+        guard let until = storedValue(forKey: pausedUntilKey) as? Date, until > now else { return .active }
         return .paused(until: until)
     }
 
@@ -97,6 +111,13 @@ final class ProtectionStore: ObservableObject {
                 MainActor.assumeIsolated { completion(failed) }
             }
         }
+    }
+
+    /// The saved value for `key`. A launch argument for the same key wins only when
+    /// launch overrides are allowed (Debug, for the smoke test).
+    private func storedValue(forKey key: String) -> Any? {
+        guard !allowsLaunchOverrides, launchArguments[key] != nil else { return defaults.object(forKey: key) }
+        return defaults.persistentDomain(forName: domainName)?[key]
     }
 
     private func save() {

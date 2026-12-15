@@ -35,7 +35,7 @@ Version 0.1.0, milestone 0.1 ("stabilise") in progress. Implemented so far:
 
 Still to verify before the 0.1 gate: the manual bypass suite B-01 to B-15 in [docs/TEST-PLAN.md](docs/TEST-PLAN.md#5-adversarial-bypass-suite) on one and two displays.
 
-Developer aid: Debug builds append every engine event and command to the file named by the `CVL_TRACE_FILE` environment variable.
+Developer aid: Debug builds append every engine event and command to the file named by the `CVL_TRACE_FILE` environment variable. Development switches (this trace, `CVL_OPEN_PANEL`, the unit-test host check and launch-argument overrides of saved settings) exist only in Debug builds; CI builds Release on every pull request and fails if any of them survive (`scripts/check-release-build.sh`).
 
 ## Important limitations
 
