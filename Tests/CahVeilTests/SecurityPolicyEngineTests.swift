@@ -351,23 +351,121 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertEqual(engine.handle(.appActivated(whatsapp), at: t0), [])
     }
 
+    // MARK: - Lock-card records (every lock-state change is logged)
+
+    func testCurtainMovingToAnotherAppRecordsWhyTheFirstLockEnded() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        let commands = engine.handle(.appActivated(notes), at: t0)
+        XCTAssertEqual(Array(commands.prefix(2)), [
+            .record(.init(.lockAbandoned, whatsapp.bundleIdentifier, ["reason": "otherAppSelected"])),
+            .cancelAuthentication(requestID: id(1)),
+        ])
+    }
+
+    func testActivatingUnlockedAppWhileAnotherIsCurtainedRecordsAbandon() {
+        var engine = makeEngine(relockOnSwitch: false)
+        unlock(&engine, notes, at: t0)
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        let commands = engine.handle(.appActivated(notes), at: t0)
+        XCTAssertTrue(commands.contains(.record(.init(.lockAbandoned, whatsapp.bundleIdentifier, ["reason": "otherAppSelected"]))))
+        XCTAssertTrue(commands.contains(.hideApp(whatsapp)))
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
+        XCTAssertNil(engine.state.curtainApp)
+    }
+
+    func testUnlockRetryFromCardIsRecorded() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        _ = engine.handle(.authCompleted(requestID: id(1), outcome: .failed), at: t0)
+        let retry = engine.handle(.unlockRequested(bundleIdentifier: whatsapp.bundleIdentifier), at: t0)
+        XCTAssertEqual(retry.first, .record(.init(.lockReasserted, whatsapp.bundleIdentifier, ["reason": "unlockRetry"])))
+        XCTAssertEqual(requestIDs(retry), [id(2)])
+    }
+
+    func testQuittingTheCurtainedAppRecordsAbandon() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        let commands = engine.handle(.appTerminated(bundleIdentifier: whatsapp.bundleIdentifier), at: t0)
+        XCTAssertEqual(commands.first, .record(.init(.lockAbandoned, whatsapp.bundleIdentifier, ["reason": "appQuit"])))
+        XCTAssertTrue(commands.contains(.cancelAuthentication(requestID: id(1))))
+        XCTAssertNil(engine.state.curtainApp)
+    }
+
+    func testDelistingTheCurtainedAppRecordsAbandon() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        let commands = engine.handle(.configurationChanged([
+            AppPolicy(bundleIdentifier: notes.bundleIdentifier, displayName: "Notes", appearance: .maximum, relockOnSwitch: true),
+        ]), at: t0)
+        XCTAssertEqual(commands.first, .record(.init(.lockAbandoned, whatsapp.bundleIdentifier, ["reason": "delisted"])))
+        XCTAssertNil(engine.state.curtainApp)
+    }
+
+    /// Found by the invariant run: while paused, a startup scan listing two WhatsApp
+    /// processes reset an unlocked one to locked with nothing in the log.
+    func testPausedScanAndLaunchStillRecordWithoutHiding() {
+        var engine = makeEngine()
+        unlock(&engine, whatsapp, at: t0)
+        _ = engine.handle(.privilegedActionRequested(.pause(.untilNextLogin)), at: t0)
+        let second = AppRef(bundleIdentifier: whatsapp.bundleIdentifier, pid: 101, displayName: "WhatsApp")
+        let scan = engine.handle(.startupScan([whatsapp, second]), at: t0)
+        XCTAssertEqual(scan, [.record(.init(.startupScanLocked, whatsapp.bundleIdentifier, ["reason": "paused"]))])
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
+        let launch = engine.handle(.appLaunched(notes), at: t0)
+        XCTAssertEqual(launch, [.record(.init(.appLaunchedProtected, notes.bundleIdentifier, ["reason": "paused"]))])
+    }
+
     // MARK: - Invariants (T-ENG-INV) and determinism (T-ENG-DET)
 
+    /// TEST-PLAN §4.1: 10 000 seeded random sequences, invariants checked after every step.
     func testInvariantsHoldForRandomEventSequences() {
         var rng = SeededGenerator(seed: 0xC4A5)
-        for _ in 0..<2_000 {
+        var failures = 0
+        for sequence in 0..<10_000 {
             var engine = makeEngine(relockOnSwitch: Bool.random(using: &rng))
             var issuedRequests: [UUID] = []
             var now = t0
-            for _ in 0..<40 {
+            for step in 0..<40 {
                 now = now.addingTimeInterval(Double(Int.random(in: 0...90, using: &rng)))
                 let event = randomEvent(&rng, issuedRequests)
                 let before = engine.state
                 let commands = engine.handle(event, at: now)
                 issuedRequests += requestIDs(commands)
-                assertInvariants(before: before, after: engine.state, event: event, commands: commands)
+                for problem in invariantViolations(before: before, after: engine.state, event: event, commands: commands) {
+                    XCTFail("sequence \(sequence) step \(step): \(problem)")
+                    failures += 1
+                }
+                if failures >= 20 { return } // enough to diagnose; keep the log readable
             }
         }
+    }
+
+    /// The checker itself must catch a broken engine, or a green run proves nothing.
+    func testInvariantCheckerCatchesViolations() {
+        var before = PolicyState()
+        before.apps[whatsapp.bundleIdentifier] = AppRuntime(ref: whatsapp, lock: .locked)
+        var after = before
+        after.apps[whatsapp.bundleIdentifier]?.lock = .unlocked(at: t0)
+        // Unlocked by a timer, with no record and an unhide: I-2, I-3 and the record rule all fire.
+        let problems = invariantViolations(before: before, after: after, event: .timerFired(.cardTimeout),
+                                           commands: [.unhideAndActivate(whatsapp)])
+        XCTAssertTrue(problems.contains { $0.hasPrefix("I-2") })
+        XCTAssertTrue(problems.contains { $0.hasPrefix("I-3") })
+        XCTAssertTrue(problems.contains { $0.hasPrefix("I-4") })
+        XCTAssertTrue(problems.contains { $0.hasPrefix("REC") })
+
+        // A protected, locked app activated without a hide: I-1.
+        before.policies[whatsapp.bundleIdentifier] = AppPolicy(bundleIdentifier: whatsapp.bundleIdentifier, displayName: "WhatsApp", appearance: .minimal, relockOnSwitch: true)
+        XCTAssertTrue(invariantViolations(before: before, after: before, event: .appActivated(whatsapp), commands: [])
+            .contains { $0.hasPrefix("I-1") })
+
+        // An unprotected app's activation that changes anything: I-6.
+        var moved = before
+        moved.curtainApp = nil
+        before.curtainApp = whatsapp.bundleIdentifier
+        XCTAssertTrue(invariantViolations(before: before, after: moved, event: .appActivated(safari), commands: [])
+            .contains { $0.hasPrefix("I-6") })
     }
 
     func testReplayIsDeterministic() {
@@ -384,13 +482,66 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertEqual(run(), run())
     }
 
+    /// T-ENG-DET: a recorded session (the kind `CVL_TRACE_FILE` captures) replayed on two
+    /// fresh engines gives byte-identical command streams.
+    func testRecordedSessionReplaysByteForByte() {
+        let log: [(TimeInterval, PolicyEvent)] = [
+            (0, .startupScan([whatsapp, safari])),
+            (1, .appLaunched(notes)),
+            (2, .appActivated(whatsapp)),
+            (3, .appActivated(authAgent)),
+            (4, .authCompleted(requestID: id(1), outcome: .failed)),
+            (5, .unlockRequested(bundleIdentifier: whatsapp.bundleIdentifier)),
+            (6, .authCompleted(requestID: id(2), outcome: .success)),
+            (7, .appActivated(notes)),
+            (8, .appActivated(safari)),
+            (9, .lockCardDismissed),
+            (10, .appDeactivated(whatsapp)),
+            (11, .privilegedActionRequested(.pause(.minutes(15)))),
+            (911, .timerFired(.pauseEnd)),
+            (912, .appWindowsClosed(bundleIdentifier: whatsapp.bundleIdentifier)),
+            (913, .appActivated(notes)),
+            (914, .emergencyRecoveryRequested),
+            (915, .appTerminated(bundleIdentifier: notes.bundleIdentifier)),
+            (916, .privilegedActionRequested(.quit)),
+            (917, .authCompleted(requestID: id(5), outcome: .success)),
+        ]
+        func replay() -> (text: String, commands: [PolicyCommand]) {
+            var engine = makeEngine()
+            var all: [PolicyCommand] = []
+            let text = log.map { offset, event in
+                let commands = engine.handle(event, at: t0.addingTimeInterval(offset))
+                all += commands
+                return "\(event) -> " + commands.map(canonical).joined(separator: "; ")
+            }.joined(separator: "\n")
+            return (text, all)
+        }
+        let first = replay()
+        XCTAssertEqual(Data(first.text.utf8), Data(replay().text.utf8))
+        // The session really exercised the lock path, not a run of no-ops.
+        XCTAssertTrue(first.commands.contains(.unhideAndActivate(whatsapp)))
+        XCTAssertTrue(first.commands.contains(.record(.init(.lockReasserted, whatsapp.bundleIdentifier, ["reason": "unlockRetry"]))))
+        XCTAssertEqual(first.commands.last, .performPrivilegedAction(.quit))
+    }
+
+    /// Text form of a command with record details in key order, so the byte comparison
+    /// does not depend on dictionary iteration order.
+    private func canonical(_ command: PolicyCommand) -> String {
+        guard case .record(let r) = command else { return "\(command)" }
+        let details = r.details.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
+        return "record(\(r.type.rawValue) \(r.bundleIdentifier ?? "-") [\(details)])"
+    }
+
     private func randomEvent(_ rng: inout SeededGenerator, _ requests: [UUID]) -> PolicyEvent {
-        let apps = [whatsapp, notes, safari, authAgent]
+        // A second WhatsApp process covers relaunch with a new pid.
+        let relaunched = AppRef(bundleIdentifier: whatsapp.bundleIdentifier, pid: 101, displayName: "WhatsApp")
+        let apps = [whatsapp, relaunched, notes, safari, authAgent]
         let app = apps.randomElement(using: &rng)!
         let request = requests.randomElement(using: &rng) ?? UUID()
         let outcomes: [AuthOutcome] = [.success, .failed, .cancelled]
-        let actions: [PrivilegedAction] = [.quit, .pause(.minutes(15)), .resume, .editSettings]
-        switch Int.random(in: 0..<12, using: &rng) {
+        let actions: [PrivilegedAction] = [.quit, .pause(.minutes(15)), .pause(.untilNextLogin), .resume, .editSettings,
+                                           .delist(bundleIdentifier: notes.bundleIdentifier)]
+        switch Int.random(in: 0..<16, using: &rng) {
         case 0: return .appLaunched(app)
         case 1, 2: return .appActivated(app)
         case 3: return .appDeactivated(app)
@@ -401,45 +552,100 @@ final class SecurityPolicyEngineTests: XCTestCase {
         case 8: return .unlockRequested(bundleIdentifier: app.bundleIdentifier)
         case 9: return .privilegedActionRequested(actions.randomElement(using: &rng)!)
         case 10: return .timerFired([TimerID.cardTimeout, .pauseEnd].randomElement(using: &rng)!)
+        case 11: return .startupScan(apps.filter { _ in Bool.random(using: &rng) })
+        case 12: return .shieldFailed(bundleIdentifier: app.bundleIdentifier)
+        case 13:
+            let all = [
+                AppPolicy(bundleIdentifier: whatsapp.bundleIdentifier, displayName: "WhatsApp", appearance: .minimal, relockOnSwitch: Bool.random(using: &rng)),
+                AppPolicy(bundleIdentifier: notes.bundleIdentifier, displayName: "Notes", appearance: .maximum, relockOnSwitch: Bool.random(using: &rng)),
+                AppPolicy(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal", appearance: .maximum, relockOnSwitch: true),
+            ]
+            return .configurationChanged(all.filter { _ in Int.random(in: 0..<4, using: &rng) > 0 })
         default: return .appWindowsClosed(bundleIdentifier: app.bundleIdentifier)
         }
     }
 
-    private func assertInvariants(before: PolicyState, after: PolicyState, event: PolicyEvent, commands: [PolicyCommand]) {
-        // Unhide only ever targets an app that is unlocked afterwards.
-        for case .unhideAndActivate(let ref) in commands {
-            guard case .unlocked = after.apps[ref.bundleIdentifier]?.lock else {
-                return XCTFail("unhide for non-unlocked app after \(event)")
-            }
+    private func isUnlocked(_ app: AppRuntime?) -> Bool {
+        if case .unlocked = app?.lock { return true }
+        return false
+    }
+
+    /// Checks SECURITY-STATES §1 invariants that apply to 0.1 (I-1 to I-4, I-6) plus the
+    /// TEST-PLAN §4.1 extras. I-5 needs sleep / screen lock / Quick Lock events (0.2, 0.3).
+    /// Returns one line per violation, each prefixed with its rule.
+    private func invariantViolations(before: PolicyState, after: PolicyState, event: PolicyEvent,
+                                     commands: [PolicyCommand]) -> [String] {
+        var problems: [String] = []
+        let paused: Bool = { if case .paused = after.mode { return true }; return false }()
+
+        // No unhide is ever emitted for an app that is not Unlocked afterwards.
+        for case .unhideAndActivate(let ref) in commands where !isUnlocked(after.apps[ref.bundleIdentifier]) {
+            problems.append("UNHIDE \(ref.bundleIdentifier) not unlocked after \(event)")
         }
+
+        // I-1: every activation of a Locked or Authenticating protected app re-issues hideApp.
+        if case .appActivated(let ref) = event, !paused, after.policies[ref.bundleIdentifier] != nil,
+           let app = after.apps[ref.bundleIdentifier], !isUnlocked(app), !commands.contains(.hideApp(ref)) {
+            problems.append("I-1 \(ref.bundleIdentifier) \(app.lock) activated without hideApp")
+        }
+
         for (id, app) in after.apps {
-            // I-2: an app becomes unlocked only through a successful authentication of its request.
-            if case .unlocked = app.lock {
-                let wasUnlocked: Bool = { if case .unlocked = before.apps[id]?.lock { return before.apps[id]?.ref.pid == app.ref.pid }; return false }()
-                if !wasUnlocked {
-                    guard case .authCompleted(let rid, .success) = event,
-                          before.apps[id]?.lock == .authenticating(requestID: rid) else {
-                        return XCTFail("\(id) unlocked by \(event)")
-                    }
-                }
+            let previous = before.apps[id]
+            let samePid = previous?.ref.pid == app.ref.pid
+            // I-2: Unlocked is reachable only through a successful authentication of its own request.
+            if isUnlocked(app), !(samePid && isUnlocked(previous)) {
+                var viaOwnRequest = false
+                if case .authCompleted(let rid, .success) = event, samePid,
+                   previous?.lock == .authenticating(requestID: rid) { viaOwnRequest = true }
+                if !viaOwnRequest { problems.append("I-2 \(id) unlocked by \(event)") }
+            }
+            // I-3: time passing alone never moves an app out of Locked.
+            if case .timerFired = event, samePid, previous?.lock == .locked, app.lock != .locked {
+                problems.append("I-3 \(id) left Locked on \(event)")
+            }
+            // Every lock-state change is recorded, naming the app or as a global event.
+            if samePid, let previous, previous.lock != app.lock,
+               !commands.contains(where: { if case .record(let r) = $0 { return r.bundleIdentifier == id || r.bundleIdentifier == nil }; return false }) {
+                problems.append("REC \(id) \(previous.lock) -> \(app.lock) unrecorded on \(event)")
             }
         }
-        // I-4: emergency recovery, card dismissal and timeouts never unlock.
+
+        // I-4: emergency recovery, card dismissal, card timeout and cancel never unlock.
+        let neverUnlocks: Bool = {
+            switch event {
+            case .emergencyRecoveryRequested, .lockCardDismissed, .timerFired: return true
+            case .authCompleted(_, let outcome): return outcome != .success
+            default: return false
+            }
+        }()
+        if neverUnlocks, commands.contains(where: { if case .unhideAndActivate = $0 { return true }; return false }) {
+            problems.append("I-4 unhide on \(event)")
+        }
         switch event {
         case .emergencyRecoveryRequested, .lockCardDismissed, .timerFired(.cardTimeout):
-            XCTAssertNil(after.curtainApp)
-            XCTAssertFalse(commands.contains { if case .unhideAndActivate = $0 { return true }; return false })
+            if after.curtainApp != nil { problems.append("I-4 curtain still up after \(event)") }
         default: break
         }
-        // The curtain always belongs to a tracked, not-unlocked app.
-        if let curtain = after.curtainApp {
-            XCTAssertNotNil(after.apps[curtain])
-            if case .unlocked = after.apps[curtain]?.lock { XCTFail("curtain over unlocked app after \(event)") }
+
+        // The curtain always belongs to a tracked, not-unlocked app; losing it is recorded.
+        if let curtain = after.curtainApp, after.apps[curtain] == nil || isUnlocked(after.apps[curtain]) {
+            problems.append("CURTAIN over \(curtain) in wrong state after \(event)")
         }
-        // Non-regular helpers (the Touch ID dialog host) never change anything.
-        if case .appActivated(let ref) = event, !ref.isRegular, after.policies[ref.bundleIdentifier] == nil {
-            XCTAssertEqual(commands, [])
+        if let old = before.curtainApp, old != after.curtainApp,
+           !commands.contains(where: { if case .record(let r) = $0 { return r.bundleIdentifier == old || r.bundleIdentifier == nil }; return false }) {
+            problems.append("REC curtain left \(old) unrecorded on \(event)")
         }
+        if before.mode != after.mode,
+           !commands.contains(where: { if case .record(let r) = $0 { return r.type == .protectionPaused || r.type == .protectionResumed }; return false }) {
+            problems.append("REC mode change unrecorded on \(event)")
+        }
+
+        // I-6: activating an app CahVeil does not protect (including the Touch ID host) changes nothing.
+        if case .appActivated(let ref) = event, before.policies[ref.bundleIdentifier] == nil {
+            if !commands.isEmpty { problems.append("I-6 commands for unprotected \(ref.bundleIdentifier)") }
+            if before != after { problems.append("I-6 state changed by unprotected \(ref.bundleIdentifier)") }
+        }
+        return problems
     }
 }
 
