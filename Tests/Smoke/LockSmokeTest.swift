@@ -32,8 +32,16 @@ open(); pause(2.5)
 check("B-07 open -a", textEdit()?.isHidden == true, "TextEdit hidden=\(textEdit()?.isHidden ?? false)")
 let cardUp = cvlWindows(pid: cvlPid).contains { $0.layer == 101 }
 check("F-01 lock card", cardUp, "lock card on screen=\(cardUp)")
-let others = cvlWindows(pid: cvlPid).filter { $0.layer != 101 && $0.layer != 0 && $0.layer != 25 }.count
-check("Card only", others == 0, "other CahVeil overlays=\(others)")
+// Card only: no cover besides the card. TextEdit sometimes shows itself while launching;
+// CahVeil then fails closed with a full cover (level 100) and removes it once TextEdit
+// has stayed hidden for 3 one-second checks (CoverRecovery). Wait for that, up to 6 s.
+func overlays() -> Int { cvlWindows(pid: cvlPid).filter { $0.layer != 101 && $0.layer != 0 && $0.layer != 25 }.count }
+let firstOverlays = overlays()
+var others = firstOverlays
+var waited = 0.0
+while others > 0 && waited < 6 { pause(0.5); waited += 0.5; others = overlays() }
+check("Card only", others == 0, firstOverlays == 0 ? "other CahVeil overlays=0"
+      : "fallback cover seen, removed after \(waited)s; other CahVeil overlays=\(others)")
 let systemDialog = systemAuthDialogVisible()
 check("One prompt", !systemDialog, "system Touch ID dialog visible=\(systemDialog)")
 let front = NSWorkspace.shared.frontmostApplication
