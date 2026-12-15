@@ -21,3 +21,4 @@ xcuserdata/
 *.cer
 *.mobileprovision
 *.provisionprofile
+ci-logs/

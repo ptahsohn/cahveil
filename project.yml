@@ -19,6 +19,11 @@ targets:
   CahVeil:
     type: application
     platform: macOS
+    # Shared scheme with the unit tests attached, so Cmd+U in Xcode and
+    # `xcodebuild test -scheme CahVeil` (CI) both run CahVeilTests.
+    scheme:
+      testTargets:
+        - CahVeilTests
     sources:
       - path: Sources/CahVeil
       - path: Resources/Assets.xcassets
