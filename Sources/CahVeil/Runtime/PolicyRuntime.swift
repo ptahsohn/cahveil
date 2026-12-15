@@ -36,6 +36,7 @@ final class PolicyRuntime: ObservableObject {
     /// timeout). Plain polling, no KVO on NSRunningApplication: observing `isTerminated`
     /// crashed when the observed object was deallocated.
     private var liveCheckTimer: Timer?
+    private var coverRecovery = CoverRecovery()
     private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahveil.app"
 
     init(store: ProtectionStore? = nil) {
@@ -131,7 +132,7 @@ final class PolicyRuntime: ObservableObject {
     private func syncLiveCheck() {
         if !engine.state.apps.isEmpty, liveCheckTimer == nil {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.reportGoneProcesses() }
+                Task { @MainActor in self?.liveCheck() }
             }
             RunLoop.main.add(timer, forMode: .common)
             liveCheckTimer = timer
@@ -141,6 +142,46 @@ final class PolicyRuntime: ObservableObject {
         }
         // `send` is still mid-event here (re-entrant sends would only queue), so check next turn.
         Task { @MainActor [weak self] in self?.reportGoneProcesses() }
+    }
+
+    /// Once a second while any app is tracked.
+    private func liveCheck() {
+        reportGoneProcesses()
+        checkCardSpace()
+        checkCover()
+    }
+
+    /// The lock card's cover: keep failing closed while the app shows itself, and drop a
+    /// fallback cover once the app has stayed hidden (CoverRecovery).
+    private func checkCover() {
+        guard let id = engine.state.curtainApp, shield.isPresented, !engine.isPaused,
+              let ref = engine.state.apps[id]?.ref, let app = running(ref) else {
+            coverRecovery.reset()
+            return
+        }
+        let action = coverRecovery.tick(appHidden: app.isHidden,
+                                        appHasWindowsOnScreen: WindowInspector.hasOnScreenWindows(pid: app.processIdentifier),
+                                        coverUp: shield.isFullCover, coverIsFallback: shield.isFallbackCover)
+        switch action {
+        case .none:
+            break
+        case .rehideAndCover:
+            app.hide()
+            if !shield.isFullCover {
+                shield.escalateToFullCover()
+                SecurityEventLog.record(.init(.degradedEntered, id, ["reason": "hideFailed"]))
+            }
+        case .removeFallbackCover:
+            shield.removeFallbackCover()
+            SecurityEventLog.record(.init(.degradedCleared, id, ["reason": "appHidden"]))
+        }
+    }
+
+    /// The Space-change notification can come while the card is still settling (and is
+    /// then ignored), or not at all. Re-check every second, so a card left on another
+    /// Space never lingers until its 60 s timeout.
+    private func checkCardSpace() {
+        spaceDidChange()
     }
 
     /// Reports every tracked process that no longer exists (`kill` with signal 0 only

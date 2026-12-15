@@ -116,7 +116,7 @@ enum SecurityEventType: String, Sendable {
     case authSucceeded, authFailed, authCancelled
     case privilegedActionAuthorised, privilegedActionDenied
     case protectionPaused, protectionResumed, appDelisted, settingsChanged
-    case degradedEntered, nonLockableIgnored
+    case degradedEntered, degradedCleared, nonLockableIgnored
 }
 
 struct SecurityEventRecord: Equatable, Sendable {

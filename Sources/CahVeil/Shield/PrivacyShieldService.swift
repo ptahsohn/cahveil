@@ -29,6 +29,9 @@ final class PrivacyShieldService {
 
     var isPresented: Bool { card != nil }
     var isFullCover: Bool { isPresented && appearance == .maximum }
+    /// True when the cover was added only because the app would not hide (fail closed),
+    /// not because the user chose Blackout. Only such a cover may be taken away again.
+    private(set) var isFallbackCover = false
     /// False once the user has swiped to another Space: the card stays behind on its own.
     var isCardOnActiveSpace: Bool { card?.isOnActiveSpace ?? false }
 
@@ -39,6 +42,7 @@ final class PrivacyShieldService {
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return false }
         self.appearance = appearance
+        isFallbackCover = false
         switch appearance {
         case .minimal: break
         case .maximum: showBlackout(on: screens)
@@ -117,8 +121,19 @@ final class PrivacyShieldService {
     func escalateToFullCover() {
         guard isPresented, appearance != .maximum else { return }
         appearance = .maximum
+        isFallbackCover = true
         backdrops.forEach { $0.orderOut(nil); $0.close() }
         showBlackout(on: NSScreen.screens)
+        card?.orderFrontRegardless()
+    }
+
+    /// The app is hidden again: remove a fallback cover and go back to the card alone.
+    func removeFallbackCover() {
+        guard isPresented, isFallbackCover else { return }
+        appearance = .minimal
+        isFallbackCover = false
+        backdrops.forEach { $0.orderOut(nil); $0.close() }
+        backdrops = []
         card?.orderFrontRegardless()
     }
 
@@ -154,6 +169,7 @@ final class PrivacyShieldService {
         card?.close()
         card = nil
         shownAt = nil
+        isFallbackCover = false
         model.authContext = nil
         backdrops.forEach { $0.orderOut(nil); $0.close() }
         backdrops = []
