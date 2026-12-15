@@ -50,6 +50,10 @@ jobs:
             ENABLE_HARDENED_RUNTIME=NO \
             | tee ci-logs/xcodebuild-test.log
 
+      # 0.1 release gate: no development-only switch may survive in a Release build.
+      - name: Check Release build has no debug skip paths
+        run: ./scripts/check-release-build.sh
+
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4

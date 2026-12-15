@@ -37,9 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Unit tests are hosted in the app. Never start protection there: it would act
     /// on the developer's real apps.
-    private var isRunningTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-    }
+    private var isRunningTests: Bool { BuildFlags.isHostingUnitTests }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !isRunningTests else { return }

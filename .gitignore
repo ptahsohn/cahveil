@@ -22,3 +22,4 @@ xcuserdata/
 *.mobileprovision
 *.provisionprofile
 ci-logs/
+build-release/

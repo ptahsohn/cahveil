@@ -56,4 +56,29 @@ final class RuntimeSupportTests: XCTestCase {
         XCTAssertEqual(store.applications.count, 1)
         XCTAssertEqual(writes, 0, "loading settings wrote them back")
     }
+
+    // 0.1 gate (TEST-PLAN §7): in Release a launch argument cannot replace the saved
+    // protected-app list or set a pause. Debug keeps the override for the smoke test.
+    @MainActor
+    func testReleaseIgnoresLaunchArgumentOverrides() {
+        let suite = "cahveil.tests.override.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let saved = Data(#"[{"bundleIdentifier":"net.whatsapp.WhatsApp","displayName":"WhatsApp"}]"#.utf8)
+        defaults.set(saved, forKey: "cahveil.protectedApplications")
+        let injected: [String: Any] = [
+            "cahveil.protectedApplications": Data("[]".utf8),
+            "cahveil.pausedUntil": Date().addingTimeInterval(3600),
+        ]
+        let release = ProtectionStore(defaults: defaults, domainName: suite,
+                                      allowsLaunchOverrides: false, launchArguments: injected)
+        XCTAssertEqual(release.applications.map(\.bundleIdentifier), ["net.whatsapp.WhatsApp"])
+        XCTAssertEqual(release.loadMode(), .active)
+    }
+
+    @MainActor
+    func testBuildFlagsInDebugAllowOverridesAndDetectTestHost() {
+        // Unit tests run the Debug configuration: these are the development values.
+        XCTAssertTrue(BuildFlags.allowsLaunchOverrides)
+        XCTAssertTrue(BuildFlags.isHostingUnitTests)
+    }
 }
