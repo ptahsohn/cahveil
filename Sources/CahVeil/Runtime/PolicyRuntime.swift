@@ -33,7 +33,16 @@ final class PolicyRuntime: ObservableObject {
     /// Per tracked process: watches `isTerminated`, because the workspace "did
     /// terminate" notification does not always arrive (seen with WhatsApp quit by
     /// AppleScript while hidden: the card stayed up until its 60 s timeout).
-    private var terminationWatches: [pid_t: NSKeyValueObservation] = [:]
+    /// The watch keeps the `NSRunningApplication` alive: an observation does not retain
+    /// the object it observes, and releasing an observed object crashes in objc_msgSend.
+    private struct TerminationWatch {
+        let app: NSRunningApplication
+        let observation: NSKeyValueObservation
+    }
+    private var terminationWatches: [pid_t: TerminationWatch] = [:]
+    /// While a lock card is up, check once a second that its app still exists, in case
+    /// neither the notification nor the observer fires.
+    private var liveCheckTimer: Timer?
     private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahveil.app"
 
     init(store: ProtectionStore? = nil) {
@@ -127,32 +136,49 @@ final class PolicyRuntime: ObservableObject {
     /// process that is already gone. Reporting a quit can only make the engine forget
     /// an app, and a forgotten app starts locked again, so a false report fails closed.
     private func syncTerminationWatches() {
-        let tracked = Dictionary(engine.state.apps.values.map { ($0.ref.pid, $0.ref.bundleIdentifier) },
-                                 uniquingKeysWith: { first, _ in first })
+        let tracked = trackedProcesses()
         for pid in terminationWatches.keys where tracked[pid] == nil {
-            terminationWatches.removeValue(forKey: pid)?.invalidate()
+            terminationWatches.removeValue(forKey: pid)?.observation.invalidate()
         }
-        var gone: [(pid_t, String)] = []
         for (pid, id) in tracked where terminationWatches[pid] == nil {
-            guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
-                gone.append((pid, id))
-                continue
-            }
-            terminationWatches[pid] = app.observe(\.isTerminated, options: [.new]) { [weak self] app, _ in
+            guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { continue }
+            let observation = app.observe(\.isTerminated, options: [.new]) { [weak self] app, _ in
                 guard app.isTerminated else { return }
                 Task { @MainActor in self?.processTerminated(pid: pid, bundleIdentifier: id) }
             }
+            terminationWatches[pid] = TerminationWatch(app: app, observation: observation)
         }
-        // `send` is still mid-event here (re-entrant sends would only queue), so report next turn.
-        for (pid, id) in gone {
-            Task { @MainActor [weak self] in self?.processTerminated(pid: pid, bundleIdentifier: id) }
+        if engine.state.curtainApp != nil, liveCheckTimer == nil {
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.reportGoneProcesses() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            liveCheckTimer = timer
+        } else if engine.state.curtainApp == nil {
+            liveCheckTimer?.invalidate()
+            liveCheckTimer = nil
+        }
+        // `send` is still mid-event here (re-entrant sends would only queue), so check next turn.
+        Task { @MainActor [weak self] in self?.reportGoneProcesses() }
+    }
+
+    private func trackedProcesses() -> [pid_t: String] {
+        Dictionary(engine.state.apps.values.map { ($0.ref.pid, $0.ref.bundleIdentifier) },
+                   uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Reports every tracked process that no longer exists.
+    private func reportGoneProcesses() {
+        for (pid, id) in trackedProcesses() {
+            if let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated { continue }
+            processTerminated(pid: pid, bundleIdentifier: id)
         }
     }
 
     /// One path for both signals (notification and observer), so a quit is reported
     /// once, and a late report for an old process never clears a newer one.
     private func processTerminated(pid: pid_t, bundleIdentifier id: String) {
-        terminationWatches.removeValue(forKey: pid)?.invalidate()
+        terminationWatches.removeValue(forKey: pid)?.observation.invalidate()
         lastWindowFrames[pid] = nil
         guard engine.state.apps[id]?.ref.pid == pid else { return }
         send(.appTerminated(bundleIdentifier: id))
