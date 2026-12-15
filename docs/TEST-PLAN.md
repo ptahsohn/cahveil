@@ -179,11 +179,11 @@ A milestone ships (and only then the version number changes) when all of the fol
 
 | Milestone | Gate |
 |---|---|
-| **0.1** | T-ENG-01…17, T-ENG-INV, T-ENG-DET green · B-01…B-15 pass on current macOS, one display and two displays · emergency recovery verified · no Release build contains DEBUG skip paths · REVIEW.md blockers 1, 2, 7, 8 closed |
+| **0.1** | T-ENG-01…15, T-ENG-17, T-ENG-INV, T-ENG-DET green · B-01…B-15 pass on current macOS, one display and two displays · emergency recovery verified · no Release build contains DEBUG skip paths · REVIEW.md blockers 1, 2, 7, 8 closed |
 | **0.2** | All 0.1 gates · T-ENG-18…24, T-RES, T-MIG, T-CFG, T-EVT-01…04 green · B-19, B-22, B-23 pass · launch at login verified after reboot · migration verified on a copy of a real 0.1 config |
 | **0.3** | T-ENG-25, T-SCH green · B-16…B-18, B-20 pass · Quick Lock tested with settings open, paused and degraded · history screen shows no forbidden fields |
 | **0.4** | T-ENG-26…29, T-EVD, T-PWD green · camera denied, missing and busy tested on hardware · retention purge verified across a 7-day clock jump · password reset via Mac password verified |
 | **0.5** | Notification spike report published with verified and unverified cases · F-17 tracked windows on two displays and Spaces · exceptions expire correctly across relaunch (T-ENG-30) · close-on-quit never loses unsaved work in TextEdit, Pages, VS Code |
-| **0.6** | Face prototype exit criteria in F-15.6 measured and reported; if not met, it stays in Labs and off by default |
+| **0.6** | T-ENG-16 green (needs an authentication method on `authCompleted`; moved here from 0.1 because face unlock comes last) · Face prototype exit criteria in F-15.6 measured and reported; if not met, it stays in Labs and off by default |
 
 Every gate also needs: `xcodebuild test` green, a clean Release build through `scripts/build-dmg.sh`, a fresh install from the DMG on a second user account, and the results table from §5 attached to the release notes.
