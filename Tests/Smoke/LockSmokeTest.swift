@@ -170,6 +170,22 @@ if NSScreen.screens.count < 2 || textEdit() != nil || axSkipReason() != nil {
         cvl3.arguments = ["-cahveil.protectedApplications", "<\(hex)>"]
         cvl3.environment = ["CVL_TRACE_FILE": CommandLine.arguments[2]]
         try! cvl3.run(); pause(4)
+        // Watch the first display for 6 s: nothing of CahVeil may cover it (a blackout
+        // there would loop with the second display's cover).
+        let firstFrame = NSScreen.screens[0].frame
+        var firstCovered = false
+        for _ in 0..<12 {
+            let now = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+            let h = firstFrame.height
+            firstCovered = firstCovered || now.contains { row in
+                guard (row[kCGWindowOwnerPID as String] as? pid_t) == cvl3.processIdentifier,
+                      (row[kCGWindowLayer as String] as? Int ?? 0) >= 100,
+                      let b = row[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+                let r = CGRect(x: b["X"]!, y: h - b["Y"]! - b["Height"]!, width: b["Width"]!, height: b["Height"]!)
+                return r.equalTo(firstFrame)
+            }
+            pause(0.5)
+        }
         let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
         let teOnScreen = rows.contains { ($0[kCGWindowOwnerPID as String] as? pid_t) == te.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0 }
         let primaryHeight = NSScreen.screens[0].frame.height
@@ -180,6 +196,7 @@ if NSScreen.screens.count < 2 || textEdit() != nil || axSkipReason() != nil {
         let cardShown = cvlWindows(pid: cvl3.processIdentifier).contains { $0.layer == 101 }
         check("F-01.10 second display covered", !teOnScreen || secondCovered,
               "TextEdit on screen=\(teOnScreen) second display covered=\(secondCovered)")
+        check("F-01.10 first display stays clear", !firstCovered, "first display covered at any point in 6 s=\(firstCovered)")
         check("F-01.10 no card in background", !cardShown, "card shown=\(cardShown) (Touch ID must wait until you return)")
         cvl3.terminate(); pause(1)
         setFullScreen(te.processIdentifier, false); pause(1.5)
