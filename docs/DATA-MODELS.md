@@ -233,7 +233,7 @@ enum SecurityEventType: String, Codable {
 }
 ```
 
-**Allow-listed detail keys:** `reason`, `method`, `failureCount`, `durationSeconds`, `preset`, `field`, `agentStatus`, `snapshotID`, `exitCode`. Anything else is dropped at write time. Never: window titles, document names, message text, typed characters, SSIDs in clear (store a salted hash), images.
+**Allow-listed detail keys:** `reason`, `method`, `failureCount`, `durationSeconds`, `action`, `outcome`, `freshAuth`, `preset`, `field`, `agentStatus`, `snapshotID`, `exitCode` (one list, `SecurityEventLog.allowedDetailKeys`). Anything else is dropped at write time. `outcome` is derived from `type` by the store, never passed in. The store (0.2, `Sources/CahVeil/Events/SecurityEventStore.swift`) persists the event types the 0.1 engine emits plus `logErased`; the other types join the enum with the features that emit them. Never: window titles, document names, message text, typed characters, SSIDs in clear (store a salted hash), images.
 
 ## 5. Configuration and evidence
 

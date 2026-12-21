@@ -238,11 +238,11 @@ final class PolicyRuntime: ObservableObject {
             app.hide()
             if !shield.isFullCover {
                 shield.escalateToFullCover()
-                SecurityEventLog.record(.init(.degradedEntered, id, ["reason": "hideFailed"]))
+                record(.init(.degradedEntered, id, ["reason": "hideFailed"]))
             }
         case .removeFallbackCover:
             shield.removeFallbackCover()
-            SecurityEventLog.record(.init(.degradedCleared, id, ["reason": "appHidden"]))
+            record(.init(.degradedCleared, id, ["reason": "appHidden"]))
         }
     }
 
@@ -323,12 +323,21 @@ final class PolicyRuntime: ObservableObject {
         case .cancelTimer(let id):
             timers.removeValue(forKey: id)?.invalidate()
         case .record(let event):
-            SecurityEventLog.record(event)
+            record(event)
         case .setDegraded:
             break // published from engine state after each event
         case .persistMode(let mode):
             store.saveMode(mode)
         }
+    }
+
+    /// Sends a security event to the unified log and the Security Events store (F-11).
+    /// The display name comes from the engine's view of the app; nothing else is added.
+    private func record(_ event: SecurityEventRecord) {
+        let name = event.bundleIdentifier.flatMap { id in
+            engine.state.apps[id]?.ref.displayName ?? engine.state.policies[id]?.displayName
+        }
+        SecurityEventLog.record(event, appDisplayName: name)
     }
 
     private func perform(_ action: PrivilegedAction) {
@@ -453,7 +462,7 @@ final class PolicyRuntime: ObservableObject {
                 }
                 if self.engine.state.curtainApp == ref.bundleIdentifier, !self.shield.isFullCover {
                     self.shield.escalateToFullCover()
-                    SecurityEventLog.record(.init(.degradedEntered, ref.bundleIdentifier, ["reason": "hideFailed"]))
+                    self.record(.init(.degradedEntered, ref.bundleIdentifier, ["reason": "hideFailed"]))
                 }
                 if delay == 1.2, self.inputGuardStatus != .running, FullScreenControl.exitFullScreen(pid: app.processIdentifier) {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in

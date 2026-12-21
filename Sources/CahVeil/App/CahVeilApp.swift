@@ -77,6 +77,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var quitAuthorised = false
 
+    /// Let queued security events (for example the authorised quit) reach the store.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard !isRunningTests else { return }
+        SecurityEventStore.shared.flush()
+    }
+
     // MARK: Menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
