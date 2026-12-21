@@ -87,8 +87,13 @@ func setFullScreen(_ pid: pid_t, _ on: Bool) {
           let windows = value as? [AXUIElement] else { return }
     for w in windows { AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse) }
 }
-if wasRunning || !AXIsProcessTrusted() {
-    print("SKIP F-01.9 full screen (TextEdit was already open, or this shell lacks Accessibility)")
+// Why a phase skips, spelled out: macOS 27.3 grants this as System & App Protection
+// Override (Choose Apps > TextEdit > Always) for the app running this script.
+func axSkipReason() -> String? {
+    AXIsProcessTrusted() ? nil : "this terminal app has no control permission (macOS 27.3+: Privacy & Security > System & App Protection Override > add your terminal app > Choose Apps > TextEdit > Always; earlier macOS: Accessibility)"
+}
+if wasRunning || axSkipReason() != nil {
+    print("SKIP F-01.9 full screen: " + (wasRunning ? "TextEdit was already open; quit it first" : axSkipReason()!))
 } else {
     let doc = FileManager.default.temporaryDirectory.appendingPathComponent("cahveil-smoke-\(getpid()).txt")
     try! "smoke".write(to: doc, atomically: true, encoding: .utf8)
@@ -145,8 +150,10 @@ func moveToScreen(_ pid: pid_t, _ screen: NSScreen) {
     var point = CGPoint(x: screen.frame.minX + 40, y: primaryHeight - screen.frame.maxY + 60)
     if let pos = AXValueCreate(.cgPoint, &point) { AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, pos) }
 }
-if NSScreen.screens.count < 2 || textEdit() != nil || !AXIsProcessTrusted() {
-    print("SKIP F-01.10 second display (needs two displays, TextEdit closed, and Accessibility for this shell)")
+if NSScreen.screens.count < 2 || textEdit() != nil || axSkipReason() != nil {
+    let why = NSScreen.screens.count < 2 ? "only one display is connected"
+        : textEdit() != nil ? "TextEdit is still open; quit it first" : axSkipReason()!
+    print("SKIP F-01.10 second display: " + why)
 } else {
     let second = NSScreen.screens[1]
     let doc = FileManager.default.temporaryDirectory.appendingPathComponent("cahveil-smoke2-\(getpid()).txt")
