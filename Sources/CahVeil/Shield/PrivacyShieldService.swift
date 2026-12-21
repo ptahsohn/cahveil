@@ -177,6 +177,45 @@ final class PrivacyShieldService {
     }
 
     /// Belt and braces: no lock card or cover may outlive the curtain, on any Space.
+    // MARK: Background covers (F-01.10)
+
+    /// Clicked: bring the locked app forward so the normal lock card and Touch ID appear.
+    var onBackgroundCoverClicked: ((String) -> Void)?
+    private var backgroundCovers: [String: [NSPanel]] = [:]
+
+    func hasBackgroundCover(for bundleIdentifier: String) -> Bool { backgroundCovers[bundleIdentifier] != nil }
+    var backgroundCoverIDs: [String] { Array(backgroundCovers.keys) }
+
+    /// Covers the displays where a locked app is still showing while it is in the
+    /// background (macOS ignores `hide()` for a full-screen app on a second display).
+    /// No Touch ID starts here, so nothing takes focus from the display the user is on.
+    func showBackgroundCover(for bundleIdentifier: String, appName: String, on screens: [NSScreen]) {
+        let frames = Set(screens.map { NSStringFromRect($0.frame) })
+        if let existing = backgroundCovers[bundleIdentifier],
+           Set(existing.map { NSStringFromRect($0.frame) }) == frames {
+            existing.forEach { $0.orderFrontRegardless() }
+            return
+        }
+        removeBackgroundCover(for: bundleIdentifier)
+        guard !screens.isEmpty else { return }
+        let icon = Self.icon(for: bundleIdentifier)
+        backgroundCovers[bundleIdentifier] = screens.map { screen in
+            let panel = BackgroundCoverPanel(frame: screen.frame, appName: appName, icon: icon) { [weak self] in
+                self?.onBackgroundCoverClicked?(bundleIdentifier)
+            }
+            panel.orderFrontRegardless()
+            return panel
+        }
+    }
+
+    func removeBackgroundCover(for bundleIdentifier: String) {
+        backgroundCovers.removeValue(forKey: bundleIdentifier)?.forEach { $0.orderOut(nil); $0.close() }
+    }
+
+    func removeAllBackgroundCovers() {
+        backgroundCovers.keys.forEach(removeBackgroundCover)
+    }
+
     func sweepOrphans() {
         for window in NSApp.windows where window is LockCardPanel || window is BackdropPanel {
             guard window !== card, !backdrops.contains(where: { $0 === window }) else { continue }
@@ -228,6 +267,72 @@ private final class BackdropPanel: NSPanel {
     }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+}
+
+/// A cover for one display where a locked app is still showing in the background.
+/// Opaque, out of screenshots and screen sharing, on every Space of that display
+/// (including the app's full-screen Space), under the lock card.
+private final class BackgroundCoverPanel: NSPanel {
+    init(frame: CGRect, appName: String, icon: NSImage?, onClick: @escaping () -> Void) {
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = NSWindow.Level(rawValue: 100)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        isOpaque = true
+        backgroundColor = NSColor(red: 0.03, green: 0.04, blue: 0.07, alpha: 1)
+        ignoresMouseEvents = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        sharingType = .none
+        contentView = FirstClickHostingView(rootView: BackgroundCoverView(appName: appName, icon: icon, onClick: onClick))
+        setFrame(frame, display: true)
+    }
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Takes the click even though the panel never becomes key.
+private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private struct BackgroundCoverView: View {
+    let appName: String
+    let icon: NSImage?
+    let onClick: () -> Void
+    private let accent = Color(red: 0.24, green: 0.78, blue: 0.95)
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ZStack(alignment: .bottomTrailing) {
+                Group {
+                    if let icon { Image(nsImage: icon).resizable() } else { Image(systemName: "app.fill").resizable() }
+                }
+                .frame(width: 64, height: 64)
+                .blur(radius: 1.2)
+                .opacity(0.85)
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(accent))
+                    .offset(x: 6, y: 6)
+            }
+            Text("\(appName) is locked")
+                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+            Text("Click to unlock with Touch ID or your password")
+                .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6))
+            HStack(spacing: 6) {
+                Image(systemName: "eye.slash.fill").font(.system(size: 10, weight: .semibold))
+                Text("CahVeil").font(.system(size: 11, weight: .semibold, design: .rounded)).tracking(1.1)
+            }
+            .foregroundStyle(accent.opacity(0.8))
+            .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onClick)
+    }
 }
 
 @MainActor

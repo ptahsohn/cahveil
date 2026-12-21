@@ -139,8 +139,8 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-06 | Spotlight or Launchpad open of the app | Locked |
 | B-07 | `open -a WhatsApp` from Terminal | Locked |
 | B-08 | Click a notification from the app | Locked; content in the banner is a known limit (F-14) |
-| B-09 | Drag the window to a second display or another Space | App hidden; nothing to drag |
-| B-10 | Fullscreen app, then switch to it | Locked |
+| B-09 | Drag the window to a second display or another Space | App hidden; nothing to drag. With the app full screen on display 2, unlock it, then click on display 1: display 2 is covered ("<App> is locked") within about 1 s, and the cover stays until you unlock |
+| B-10 | Fullscreen app, then switch to it | Locked; on a second display, clicking the cover brings up the card and Touch ID |
 | B-11 | Stage Manager on | Locked; no stage thumbnail content |
 | B-12 | Screenshot (⇧⌘3/4/5) and screen share while locked | Curtain and card excluded or opaque; no app content |
 | B-13 | Cancel Touch ID, then press Esc repeatedly | Stays locked |
@@ -157,7 +157,7 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 
 ### Automated smoke run
 
-`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, card only (a fail-closed cover from a TextEdit that shows itself while launching must be gone within 6 s), one prompt, locked app never frontmost) and F-01.8 (switching away keeps the app hidden and the card in place) without keystrokes. It uses a launch-argument override, so real settings are untouched. A second phase (F-01.9) opens a temporary TextEdit document in full screen, locks it, and checks the keyboard guard is running, the app is hidden or covered, and keys sent to TextEdit are dropped, with a control run after CahVeil quits showing the same keys do arrive. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
+`./scripts/smoke-test.sh` drives TextEdit through B-04, B-06, B-07, F-01 (card shown, card only (a fail-closed cover from a TextEdit that shows itself while launching must be gone within 6 s), one prompt, locked app never frontmost) and F-01.8 (switching away keeps the app hidden and the card in place) without keystrokes. It uses a launch-argument override, so real settings are untouched. A second phase (F-01.9) opens a temporary TextEdit document in full screen, locks it, and checks the keyboard guard is running, the app is hidden or covered, and keys sent to TextEdit are dropped, with a control run after CahVeil quits showing the same keys do arrive. A third phase (F-01.10) needs two displays: it puts a temporary TextEdit document full screen on display 2, starts CahVeil while you are on display 1, and checks display 2 is covered and no card starts in the background. Phases 2 and 3 need Accessibility for the shell running the test, and skip without it. Touch ID, typing (B-01 to B-03), Spaces (B-09) and Stage Manager (B-11) still need a person.
 
 ## 6. Manual compatibility matrix
 

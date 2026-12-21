@@ -37,6 +37,7 @@ final class PolicyRuntime: ObservableObject {
     /// crashed when the observed object was deallocated.
     private var liveCheckTimer: Timer?
     private var coverRecovery = CoverRecovery()
+    private var backgroundExposure = BackgroundExposure()
     private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahveil.app"
 
     init(store: ProtectionStore? = nil) {
@@ -80,7 +81,15 @@ final class PolicyRuntime: ObservableObject {
             #endif
         }
         InputGuard.shared.start()
-        HotkeyService.shared.registerEmergencyRecovery { [weak self] in self?.send(.emergencyRecoveryRequested) }
+        shield.onBackgroundCoverClicked = { [weak self] id in
+            guard let self, let ref = self.engine.state.apps[id]?.ref else { return }
+            self.send(.appActivated(ref)) // the normal lock card and Touch ID
+        }
+        HotkeyService.shared.registerEmergencyRecovery { [weak self] in
+            // Clears every CahVeil cover; one still needed comes back at the next check.
+            self?.shield.removeAllBackgroundCovers()
+            self?.send(.emergencyRecoveryRequested)
+        }
 
         observeWorkspace()
         store.$applications
@@ -120,6 +129,7 @@ final class PolicyRuntime: ObservableObject {
             degraded = engine.state.degraded
         }
         syncInputGuard()
+        pruneBackgroundCovers()
         syncLiveCheck()
         // The engine is the source of truth: with no curtain, nothing may stay on screen.
         if engine.state.curtainApp == nil, shield.isPresented { shield.dismiss() }
@@ -149,6 +159,65 @@ final class PolicyRuntime: ObservableObject {
         reportGoneProcesses()
         checkCardSpace()
         checkCover()
+        checkBackgroundExposure()
+    }
+
+    /// After every event: a background cover goes as soon as its app is unlocked, quits,
+    /// gets the lock card, or protection is paused (the once-a-second check may have stopped).
+    private func pruneBackgroundCovers() {
+        for id in shield.backgroundCoverIDs {
+            let keep: Bool = {
+                guard !engine.isPaused, engine.state.curtainApp != id, let app = engine.state.apps[id] else { return false }
+                if case .unlocked = app.lock { return false }
+                return true
+            }()
+            if !keep {
+                shield.removeBackgroundCover(for: id)
+                backgroundExposure.forget(id)
+            }
+        }
+    }
+
+    /// F-01.10: a locked app in the background that macOS will not hide (full screen on
+    /// a second display) gets its displays covered until it is really gone or unlocked.
+    private func checkBackgroundExposure() {
+        var ids = Set(engine.state.apps.keys)
+        ids.formUnion(shield.backgroundCoverIDs)
+        for id in ids {
+            let tracked = engine.state.apps[id]
+            let app = tracked.flatMap { running($0.ref) }
+            var locked = false
+            if let tracked, app != nil, !engine.isPaused {
+                if case .unlocked = tracked.lock { locked = false } else { locked = true }
+            }
+            let frames = app.map { WindowInspector.windowFrames(pid: $0.processIdentifier, onScreenOnly: true) } ?? []
+            let onScreen = app.map { !$0.isHidden || !frames.isEmpty } ?? false
+            let action = backgroundExposure.tick(id, locked: locked, isCurtainApp: engine.state.curtainApp == id,
+                                                 onScreen: onScreen, coverUp: shield.hasBackgroundCover(for: id))
+            switch action {
+            case .none:
+                break
+            case .uncover:
+                shield.removeBackgroundCover(for: id)
+                SecurityEventLog.record(.init(.degradedCleared, id, ["reason": "backgroundAppHidden"]))
+            case .rehideAndCover:
+                guard let app, let ref = tracked?.ref else { break }
+                app.hide()
+                let screens = NSScreen.screens.filter { screen in frames.contains { screen.frame.intersects($0) } }
+                if !screens.isEmpty, !shield.hasBackgroundCover(for: id) {
+                    SecurityEventLog.record(.init(.degradedEntered, id, ["reason": "backgroundHideFailed"]))
+                }
+                // No frames this second (its display switched Space): keep the cover it has.
+                if !screens.isEmpty { shield.showBackgroundCover(for: id, appName: ref.displayName, on: screens) }
+                // Without the keyboard guard, also take it out of full screen so hide() works.
+                if inputGuardStatus != .running, FullScreenControl.exitFullScreen(pid: app.processIdentifier) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                        guard let self, self.isStillLocked(ref) else { return }
+                        self.running(ref)?.hide()
+                    }
+                }
+            }
+        }
     }
 
     /// The lock card's cover: keep failing closed while the app shows itself, and drop a
@@ -378,6 +447,9 @@ final class PolicyRuntime: ObservableObject {
                 guard delay >= 0.5 else { return }
                 if self.engine.state.curtainApp != ref.bundleIdentifier, app.isActive {
                     self.send(.appActivated(ref)) // brings up the card for it
+                } else if self.engine.state.curtainApp != ref.bundleIdentifier {
+                    // In the background, for example full screen on another display.
+                    self.checkBackgroundExposure()
                 }
                 if self.engine.state.curtainApp == ref.bundleIdentifier, !self.shield.isFullCover {
                     self.shield.escalateToFullCover()
