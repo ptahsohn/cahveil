@@ -87,8 +87,13 @@ func setFullScreen(_ pid: pid_t, _ on: Bool) {
           let windows = value as? [AXUIElement] else { return }
     for w in windows { AXUIElementSetAttributeValue(w, "AXFullScreen" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse) }
 }
-if wasRunning || !AXIsProcessTrusted() {
-    print("SKIP F-01.9 full screen (TextEdit was already open, or this shell lacks Accessibility)")
+// Why a phase skips, spelled out: macOS 27.3 grants this as System & App Protection
+// Override (Choose Apps > TextEdit > Always) for the app running this script.
+func axSkipReason() -> String? {
+    AXIsProcessTrusted() ? nil : "this terminal app has no control permission (macOS 27.3+: Privacy & Security > System & App Protection Override > add your terminal app > Choose Apps > TextEdit > Always; earlier macOS: Accessibility)"
+}
+if wasRunning || axSkipReason() != nil {
+    print("SKIP F-01.9 full screen: " + (wasRunning ? "TextEdit was already open; quit it first" : axSkipReason()!))
 } else {
     let doc = FileManager.default.temporaryDirectory.appendingPathComponent("cahveil-smoke-\(getpid()).txt")
     try! "smoke".write(to: doc, atomically: true, encoding: .utf8)
@@ -128,6 +133,55 @@ if wasRunning || !AXIsProcessTrusted() {
         pause(0.8)
         let after = axText(te.processIdentifier) ?? "(unreadable)"
         print("INFO control without CahVeil: document text=\"\(after.prefix(20))\" (keys \(after.contains("z") ? "arrive" : "did not arrive"); if they did not, the check above proves nothing)")
+        setFullScreen(te.processIdentifier, false); pause(1.5)
+        te.unhide(); _ = te.forceTerminate()
+    }
+    try? FileManager.default.removeItem(at: doc)
+}
+// Phase 3 / F-01.10 (B-09): a locked app full screen on a second display, in the
+// background. macOS ignores hide() there, so CahVeil must cover that display.
+func moveToScreen(_ pid: pid_t, _ screen: NSScreen) {
+    var value: CFTypeRef?
+    let app = AXUIElementCreateApplication(pid)
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+          let w = (value as? [AXUIElement])?.first else { return }
+    // Accessibility uses top-left global coordinates.
+    let primaryHeight = NSScreen.screens[0].frame.height
+    var point = CGPoint(x: screen.frame.minX + 40, y: primaryHeight - screen.frame.maxY + 60)
+    if let pos = AXValueCreate(.cgPoint, &point) { AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, pos) }
+}
+if NSScreen.screens.count < 2 || textEdit() != nil || axSkipReason() != nil {
+    let why = NSScreen.screens.count < 2 ? "only one display is connected"
+        : textEdit() != nil ? "TextEdit is still open; quit it first" : axSkipReason()!
+    print("SKIP F-01.10 second display: " + why)
+} else {
+    let second = NSScreen.screens[1]
+    let doc = FileManager.default.temporaryDirectory.appendingPathComponent("cahveil-smoke2-\(getpid()).txt")
+    try! "secret".write(to: doc, atomically: true, encoding: .utf8)
+    let o = Process(); o.executableURL = URL(fileURLWithPath: "/usr/bin/open"); o.arguments = ["-a", "TextEdit", doc.path]
+    try! o.run(); o.waitUntilExit(); pause(2.5)
+    if let te = textEdit() {
+        moveToScreen(te.processIdentifier, second); pause(1)
+        setFullScreen(te.processIdentifier, true); pause(3.5)
+        // Work on the first display, then start CahVeil: TextEdit is locked in the background.
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate(); pause(1)
+        let cvl3 = Process()
+        cvl3.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+        cvl3.arguments = ["-cahveil.protectedApplications", "<\(hex)>"]
+        cvl3.environment = ["CVL_TRACE_FILE": CommandLine.arguments[2]]
+        try! cvl3.run(); pause(4)
+        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+        let teOnScreen = rows.contains { ($0[kCGWindowOwnerPID as String] as? pid_t) == te.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0 }
+        let primaryHeight = NSScreen.screens[0].frame.height
+        let covers = rows.filter { ($0[kCGWindowOwnerPID as String] as? pid_t) == cvl3.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 100 }
+            .compactMap { $0[kCGWindowBounds as String] as? [String: CGFloat] }
+            .map { CGRect(x: $0["X"]!, y: primaryHeight - $0["Y"]! - $0["Height"]!, width: $0["Width"]!, height: $0["Height"]!) }
+        let secondCovered = covers.contains { $0.equalTo(second.frame) }
+        let cardShown = cvlWindows(pid: cvl3.processIdentifier).contains { $0.layer == 101 }
+        check("F-01.10 second display covered", !teOnScreen || secondCovered,
+              "TextEdit on screen=\(teOnScreen) second display covered=\(secondCovered)")
+        check("F-01.10 no card in background", !cardShown, "card shown=\(cardShown) (Touch ID must wait until you return)")
+        cvl3.terminate(); pause(1)
         setFullScreen(te.processIdentifier, false); pause(1.5)
         te.unhide(); _ = te.forceTerminate()
     }
