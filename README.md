@@ -31,7 +31,7 @@ Version 0.1.0, milestone 0.1 ("stabilise") in progress. Implemented so far:
 - **Lifecycle:** launch, activation, startup scan of running apps, termination, and "quit but still running" (Messages, Mail).
 - **Authenticated quit, pause (15 min / 1 h / until login) and delist**, one persisted protection flag, and a 5-minute unlocked settings session.
 - **Safety net:** emergency key ⌃⌥⇧⌘U removes the lock screen without unlocking; Finder, System Settings, Terminal, Activity Monitor and others can never be locked; the lock card collapses after 60 s.
-- Security events go to the unified log (subsystem `com.cahveil.app`) until the persistent activity log arrives in 0.2.
+- Security events go to the unified log (subsystem `com.cahveil.app`) and, from 0.2, to the **Security Events store** (`~/Library/Application Support/CahVeil/events.sqlite`, F-11): written off the lock path, allow-listed details only, kept 90 days and at most 10 000 events, with erase-all. There is no screen for it yet (history screen is 0.3).
 
 Still to verify before the 0.1 gate: the manual bypass suite B-01 to B-15 in [docs/TEST-PLAN.md](docs/TEST-PLAN.md#5-adversarial-bypass-suite) on one and two displays.
 
