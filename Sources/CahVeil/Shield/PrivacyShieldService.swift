@@ -117,13 +117,19 @@ final class PrivacyShieldService {
         card.orderFrontRegardless()
     }
 
-    /// Fail closed: cover every display opaquely, whatever the chosen mode.
-    func escalateToFullCover() {
+    /// Displays a fallback cover is limited to (frames), nil for every display.
+    private var fallbackCoverFrames: [CGRect]?
+
+    /// Fail closed: cover opaquely, whatever the chosen mode, the displays the locked
+    /// app is showing on (every display when that is not known). A display the app is
+    /// not on stays clear, so the user can keep working there.
+    func escalateToFullCover(on screens: [NSScreen] = []) {
         guard isPresented, appearance != .maximum else { return }
         appearance = .maximum
         isFallbackCover = true
+        fallbackCoverFrames = screens.isEmpty ? nil : screens.map(\.frame)
         backdrops.forEach { $0.orderOut(nil); $0.close() }
-        showBlackout(on: NSScreen.screens)
+        showBlackout(on: fallbackCoverScreens)
         card?.orderFrontRegardless()
     }
 
@@ -132,6 +138,7 @@ final class PrivacyShieldService {
         guard isPresented, isFallbackCover else { return }
         appearance = .minimal
         isFallbackCover = false
+        fallbackCoverFrames = nil
         backdrops.forEach { $0.orderOut(nil); $0.close() }
         backdrops = []
         card?.orderFrontRegardless()
@@ -146,7 +153,7 @@ final class PrivacyShieldService {
         if !backdrops.isEmpty {
             // Rebuild the cover on the current Space rather than leaving it on the old one.
             backdrops.forEach { $0.orderOut(nil); $0.close() }
-            showBlackout(on: NSScreen.screens)
+            showBlackout(on: isFallbackCover ? fallbackCoverScreens : NSScreen.screens)
         }
         settleOnCurrentSpace(card)
         card.orderFrontRegardless()
@@ -170,6 +177,7 @@ final class PrivacyShieldService {
         card = nil
         shownAt = nil
         isFallbackCover = false
+        fallbackCoverFrames = nil
         model.authContext = nil
         backdrops.forEach { $0.orderOut(nil); $0.close() }
         backdrops = []
@@ -222,6 +230,12 @@ final class PrivacyShieldService {
             window.orderOut(nil)
             window.close()
         }
+    }
+
+    private var fallbackCoverScreens: [NSScreen] {
+        guard let frames = fallbackCoverFrames else { return NSScreen.screens }
+        let screens = NSScreen.screens.filter { frames.contains($0.frame) }
+        return screens.isEmpty ? NSScreen.screens : screens
     }
 
     private func showBlackout(on screens: [NSScreen]) {

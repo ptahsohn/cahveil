@@ -38,6 +38,10 @@ final class PolicyRuntime: ObservableObject {
     private var liveCheckTimer: Timer?
     private var coverRecovery = CoverRecovery()
     private var backgroundExposure = BackgroundExposure()
+    /// When CahVeil last asked macOS to hide each app (see isEchoOfOwnHide).
+    private var lastHideAt: [String: Date] = [:]
+    /// The last app the user was in that is not locked, to hand focus back to.
+    private weak var lastUnlockedFrontApp: NSRunningApplication?
     private let ownBundleID = Bundle.main.bundleIdentifier ?? "com.cahveil.app"
 
     init(store: ProtectionStore? = nil) {
@@ -162,6 +166,32 @@ final class PolicyRuntime: ObservableObject {
         checkBackgroundExposure()
     }
 
+    /// Hides a locked app and remembers when, so the activation macOS sometimes sends
+    /// back for a full-screen app it will not hide is not taken for the user's own.
+    private func hideLocked(_ app: NSRunningApplication, _ id: String) {
+        lastHideAt[id] = Date()
+        app.hide()
+    }
+
+    /// Displays where the app has windows on screen right now.
+    private func screensShowing(_ app: NSRunningApplication) -> [NSScreen] {
+        let frames = WindowInspector.windowFrames(pid: app.processIdentifier, onScreenOnly: true)
+        return NSScreen.screens.filter { screen in frames.contains { screen.frame.intersects($0) } }
+    }
+
+    /// True when a locked app comes forward within 1.5 s of CahVeil hiding it, while it
+    /// is still on screen only on displays the pointer is not on: macOS answering our
+    /// hide of a full-screen app on another display, not the user switching to it.
+    private func isEchoOfOwnHide(_ app: NSRunningApplication, _ id: String) -> Bool {
+        guard let hiddenAt = lastHideAt[id], Date().timeIntervalSince(hiddenAt) < 1.5,
+              engine.state.curtainApp != id, !engine.isPaused else { return false }
+        if case .unlocked = engine.lockState(of: id) { return false }
+        if engine.lockState(of: id) == nil { return false }
+        let screens = screensShowing(app)
+        let pointer = NSEvent.mouseLocation
+        return !screens.isEmpty && !screens.contains { $0.frame.contains(pointer) }
+    }
+
     /// After every event: a background cover goes as soon as its app is unlocked, quits,
     /// gets the lock card, or protection is paused (the once-a-second check may have stopped).
     private func pruneBackgroundCovers() {
@@ -199,21 +229,23 @@ final class PolicyRuntime: ObservableObject {
                 break
             case .uncover:
                 shield.removeBackgroundCover(for: id)
-                SecurityEventLog.record(.init(.degradedCleared, id, ["reason": "backgroundAppHidden"]))
+                record(.init(.degradedCleared, id, ["reason": "backgroundAppHidden"]))
             case .rehideAndCover:
                 guard let app, let ref = tracked?.ref else { break }
-                app.hide()
+                // Hide once; macOS refuses again and again for full screen on another
+                // display, and each try can bring the app forward. The cover holds it.
+                if !shield.hasBackgroundCover(for: id) { hideLocked(app, id) }
                 let screens = NSScreen.screens.filter { screen in frames.contains { screen.frame.intersects($0) } }
                 if !screens.isEmpty, !shield.hasBackgroundCover(for: id) {
-                    SecurityEventLog.record(.init(.degradedEntered, id, ["reason": "backgroundHideFailed"]))
+                    record(.init(.degradedEntered, id, ["reason": "backgroundHideFailed"]))
                 }
                 // No frames this second (its display switched Space): keep the cover it has.
                 if !screens.isEmpty { shield.showBackgroundCover(for: id, appName: ref.displayName, on: screens) }
                 // Without the keyboard guard, also take it out of full screen so hide() works.
                 if inputGuardStatus != .running, FullScreenControl.exitFullScreen(pid: app.processIdentifier) {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                        guard let self, self.isStillLocked(ref) else { return }
-                        self.running(ref)?.hide()
+                        guard let self, self.isStillLocked(ref), let app = self.running(ref) else { return }
+                        self.hideLocked(app, ref.bundleIdentifier)
                     }
                 }
             }
@@ -235,9 +267,9 @@ final class PolicyRuntime: ObservableObject {
         case .none:
             break
         case .rehideAndCover:
-            app.hide()
+            hideLocked(app, id)
             if !shield.isFullCover {
-                shield.escalateToFullCover()
+                shield.escalateToFullCover(on: screensShowing(app))
                 record(.init(.degradedEntered, id, ["reason": "hideFailed"]))
             }
         case .removeFallbackCover:
@@ -283,7 +315,7 @@ final class PolicyRuntime: ObservableObject {
     private func execute(_ command: PolicyCommand) {
         switch command {
         case .hideApp(let ref):
-            running(ref)?.hide()
+            if let app = running(ref) { hideLocked(app, ref.bundleIdentifier) }
             verifyHidden(ref)
         case .unhideAndActivate(let ref):
             guard let app = running(ref) else { return }
@@ -393,6 +425,20 @@ final class PolicyRuntime: ObservableObject {
         apps(NSWorkspace.didActivateApplicationNotification)
             .sink { [weak self] app in
                 guard let self, let ref = self.makeRef(app) else { return }
+                if self.isEchoOfOwnHide(app, ref.bundleIdentifier) {
+                    // macOS brought a full-screen app on another display forward because
+                    // we hid it. The user is elsewhere: keep its cover, no card, and hand
+                    // focus back to where they were.
+                    self.record(.init(.nonLockableIgnored, ref.bundleIdentifier, ["reason": "activationAfterHide"]))
+                    self.lastUnlockedFrontApp?.activate()
+                    return
+                }
+                if self.engine.lockState(of: ref.bundleIdentifier) == nil || {
+                    if case .unlocked = self.engine.lockState(of: ref.bundleIdentifier) { return true }
+                    return false
+                }() {
+                    self.lastUnlockedFrontApp = app
+                }
                 self.rememberWindowFrames(app)
                 self.send(.appActivated(ref))
             }
@@ -452,22 +498,24 @@ final class PolicyRuntime: ObservableObject {
                 guard let self, let app = self.running(ref), self.isStillLocked(ref) else { return }
                 let visible = !app.isHidden || WindowInspector.hasOnScreenWindows(pid: app.processIdentifier)
                 guard visible else { return }
-                app.hide()
+                if self.shield.hasBackgroundCover(for: ref.bundleIdentifier) { return } // held by its cover
+                self.hideLocked(app, ref.bundleIdentifier)
                 guard delay >= 0.5 else { return }
-                if self.engine.state.curtainApp != ref.bundleIdentifier, app.isActive {
+                if self.engine.state.curtainApp != ref.bundleIdentifier, app.isActive,
+                   !self.isEchoOfOwnHide(app, ref.bundleIdentifier) {
                     self.send(.appActivated(ref)) // brings up the card for it
                 } else if self.engine.state.curtainApp != ref.bundleIdentifier {
                     // In the background, for example full screen on another display.
                     self.checkBackgroundExposure()
                 }
                 if self.engine.state.curtainApp == ref.bundleIdentifier, !self.shield.isFullCover {
-                    self.shield.escalateToFullCover()
+                    self.shield.escalateToFullCover(on: self.screensShowing(app))
                     self.record(.init(.degradedEntered, ref.bundleIdentifier, ["reason": "hideFailed"]))
                 }
                 if delay == 1.2, self.inputGuardStatus != .running, FullScreenControl.exitFullScreen(pid: app.processIdentifier) {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                        guard let self, self.isStillLocked(ref) else { return }
-                        self.running(ref)?.hide()
+                        guard let self, self.isStillLocked(ref), let app = self.running(ref) else { return }
+                        self.hideLocked(app, ref.bundleIdentifier)
                     }
                 }
             }
