@@ -124,8 +124,25 @@ struct SettingsRootView: View {
             Text("A locked app stays hidden and only the CahVeil card shows until you unlock it with Touch ID or your Mac password. With the keyboard guard on, typing and clicks never reach a locked app.")
             Text("Emergency: Control-Option-Shift-Command-U removes the lock screen. Your apps stay hidden and locked.")
             Text("Quitting, pausing and delisting all require authentication. Finder, System Settings, Terminal and Activity Monitor can never be locked.")
+            HStack {
+                Text("Reset erases your protected apps, settings, event history and CahVeil's permissions, then restarts CahVeil as new.")
+                Spacer()
+                Button("Reset CahVeil…", role: .destructive) { confirmReset() }.controlSize(.small)
+            }
+            .padding(.top, 4)
         }
         .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func confirmReset() {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Reset CahVeil?"
+        alert.informativeText = "This erases your protected apps, all settings, the event history and CahVeil's permissions, and cannot be undone. Your protected apps will no longer be locked. You will need Touch ID or your password."
+        alert.addButton(withTitle: "Reset")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        runtime.request(.reset)
     }
 
     private var modeText: String {

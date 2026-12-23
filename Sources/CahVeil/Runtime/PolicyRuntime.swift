@@ -16,6 +16,8 @@ final class PolicyRuntime: ObservableObject {
 
     /// Called once the engine has authorised a quit.
     var onQuitAuthorised: (() -> Void)?
+    /// Reset authorised: the app erases its data and starts again (SettingsReset).
+    var onResetAuthorised: (() -> Void)?
 
     static let settingsSessionLength: TimeInterval = 5 * 60
 
@@ -384,6 +386,8 @@ final class PolicyRuntime: ObservableObject {
             settingsTimer = Timer.scheduledTimer(withTimeInterval: Self.settingsSessionLength, repeats: false) { [weak self] _ in
                 Task { @MainActor in self?.endSettingsSession() }
             }
+        case .reset:
+            onResetAuthorised?()
         case .pause, .resume:
             break
         }
