@@ -41,6 +41,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !isRunningTests else { return }
+        // Opened from the disk image: install into Applications and open that copy.
+        if SelfInstaller.runIfNeeded() {
+            quitAuthorised = true // nothing is protected yet
+            NSApp.terminate(nil)
+            return
+        }
         // Menu-bar utility: no Dock icon.
         NSApp.setActivationPolicy(.accessory)
 
@@ -59,7 +65,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             onQuit: { [weak self] in self?.popover.performClose(nil); self?.confirmQuit() }))
 
         runtime.onQuitAuthorised = { [weak self] in self?.hideSelectedAppsAndQuit() }
+        runtime.onResetAuthorised = { [weak self] in
+            SettingsReset.eraseAndScheduleRestart()
+            self?.quitAuthorised = true
+            NSApp.terminate(nil)
+        }
         runtime.start()
+        showWelcomeIfFirstLaunch()
         #if DEBUG
         // Development aid for screenshots: CVL_OPEN_PANEL=1 opens the menu bar panel at launch.
         if ProcessInfo.processInfo.environment["CVL_OPEN_PANEL"] == "1" {
@@ -135,6 +147,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func enableInputGuard() { InputGuard.requestPermission() }
     @objc func openSettings() { SettingsWindowController.shared.show() }
+
+    /// Opening CahVeil again while it runs (Finder, Spotlight, `open`): show Settings,
+    /// so it never looks as if nothing happened.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !isRunningTests else { return false }
+        openSettings()
+        return false
+    }
+
+    private func showWelcomeIfFirstLaunch() {
+        let defaults = UserDefaults.standard
+        guard WelcomeWindowController.shouldShow(alreadyShown: defaults.bool(forKey: WelcomeWindowController.shownKey),
+                                                 protectedAppCount: store.applications.count) else { return }
+        defaults.set(true, forKey: WelcomeWindowController.shownKey)
+        WelcomeWindowController.shared.show { [weak self] in self?.openSettings() }
+    }
     @objc private func resume() { runtime.request(.resume) }
     @objc private func pause15() { runtime.request(.pause(.minutes(15))) }
     @objc private func pause60() { runtime.request(.pause(.minutes(60))) }

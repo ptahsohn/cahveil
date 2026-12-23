@@ -119,7 +119,7 @@ struct SecurityPolicyEngine {
             if let id = state.curtainApp { out.append(.record(.init(.lockAbandoned, id, ["reason": "dismissed"]))) }
             collapseCurtain(&out)
         case .privilegedActionRequested(let action):
-            if let last = state.lastTrustedAuthAt, now.timeIntervalSince(last) <= Self.privilegedAuthFreshness, now >= last {
+            if action != .reset, let last = state.lastTrustedAuthAt, now.timeIntervalSince(last) <= Self.privilegedAuthFreshness, now >= last {
                 out.append(.record(.init(.privilegedActionAuthorised, nil, ["action": action.logName, "freshAuth": "reused"])))
                 perform(action, now, &out)
             } else {
@@ -284,6 +284,8 @@ struct SecurityPolicyEngine {
             out.append(.record(.init(.appDelisted, id)))
         case .editSettings, .quit:
             break
+        case .reset:
+            collapseCurtain(&out)
         }
         out.append(.performPrivilegedAction(action))
     }
@@ -353,6 +355,7 @@ extension PrivilegedAction {
         case .resume: "resume"
         case .delist: "delist"
         case .editSettings: "editSettings"
+        case .reset: "reset"
         }
     }
 
@@ -363,6 +366,7 @@ extension PrivilegedAction {
         case .resume: "resume CahVeil protection"
         case .delist: "remove an app from CahVeil protection"
         case .editSettings: "change CahVeil security settings"
+        case .reset: "erase all CahVeil settings and start over"
         }
     }
 }

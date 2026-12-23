@@ -64,6 +64,9 @@ enum PrivilegedAction: Equatable, Sendable, Hashable {
     case resume
     case delist(bundleIdentifier: String)
     case editSettings
+    /// Erase every CahVeil setting, the event history and its permissions, then start
+    /// afresh. Always needs a fresh Touch ID or password, never a recent one.
+    case reset
 }
 
 enum AuthPurpose: Equatable, Sendable {

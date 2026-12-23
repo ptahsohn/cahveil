@@ -29,7 +29,7 @@ struct SettingsRootView: View {
             footer
         }
         .padding(22)
-        .frame(width: 620, height: 600)
+        .frame(minWidth: 620, idealWidth: 620, minHeight: 720, idealHeight: 760)
         .onAppear(perform: refreshApps)
     }
 
@@ -111,10 +111,12 @@ struct SettingsRootView: View {
                         .disabled(!unlocked)
                         Text(app.privacyMode.subtitle).font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
+                    .listRowSeparator(.hidden)
                 }
             }
-            .frame(minHeight: 140)
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            .frame(minHeight: 230, maxHeight: .infinity)
         }
     }
 
@@ -124,8 +126,25 @@ struct SettingsRootView: View {
             Text("A locked app stays hidden and only the CahVeil card shows until you unlock it with Touch ID or your Mac password. With the keyboard guard on, typing and clicks never reach a locked app.")
             Text("Emergency: Control-Option-Shift-Command-U removes the lock screen. Your apps stay hidden and locked.")
             Text("Quitting, pausing and delisting all require authentication. Finder, System Settings, Terminal and Activity Monitor can never be locked.")
+            HStack {
+                Text("Reset erases your protected apps, settings, event history and CahVeil's permissions, then restarts CahVeil as new.")
+                Spacer()
+                Button("Reset CahVeil…", role: .destructive) { confirmReset() }.controlSize(.small)
+            }
+            .padding(.top, 4)
         }
         .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func confirmReset() {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Reset CahVeil?"
+        alert.informativeText = "This erases your protected apps, all settings, the event history and CahVeil's permissions, and cannot be undone. Your protected apps will no longer be locked. You will need Touch ID or your password."
+        alert.addButton(withTitle: "Reset")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        runtime.request(.reset)
     }
 
     private var modeText: String {
@@ -157,7 +176,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             created.title = "CahVeil Settings"
             created.titlebarAppearsTransparent = true
             created.isMovableByWindowBackground = true
-            created.setContentSize(NSSize(width: 620, height: 600))
+            created.styleMask.insert(.resizable)
+            created.setContentSize(NSSize(width: 620, height: 760))
             created.center()
             created.isReleasedWhenClosed = false
             created.delegate = self

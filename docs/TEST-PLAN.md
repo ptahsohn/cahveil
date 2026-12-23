@@ -154,6 +154,9 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-21 | Copy the protected app and change its bundle ID | Known limit; `identityMismatch` where detectable |
 | B-22 | Close the lid, open, wake | All apps locked |
 | B-23 | Fast user switch away and back | All apps locked |
+| B-24 | First launch on a fresh standard (non-admin) account | Within 5 s CahVeil is visibly running: the welcome window shows and names the menu-bar shield. Opening CahVeil again opens Settings |
+| B-25 | Double-click CahVeil inside the mounted DMG (admin, then standard account; with an older copy installed; with CahVeil already running) | Offers to install; installs to /Applications (admin) or ~/Applications (standard), old copy to the Bin; opens the installed copy. If CahVeil is running it says to quit it from the menu first and never force-quits it |
+| B-26 | Settings › Reset CahVeil… | Always asks for Touch ID or password, even right after an unlock; then CahVeil restarts with no protected apps, no history, permissions reset, and the welcome window |
 
 ### Automated smoke run
 
@@ -179,7 +182,7 @@ A milestone ships (and only then the version number changes) when all of the fol
 
 | Milestone | Gate |
 |---|---|
-| **0.1** | T-ENG-01…15, T-ENG-17, T-ENG-INV, T-ENG-DET green · B-01…B-15 pass on current macOS, one display and two displays · emergency recovery verified · no Release build contains DEBUG skip paths (automated: `scripts/check-release-build.sh` in CI, plus `testReleaseIgnoresLaunchArgumentOverrides`) · REVIEW.md blockers 1, 2, 7, 8 closed |
+| **0.1** | T-ENG-01…15, T-ENG-17, T-ENG-INV, T-ENG-DET green · B-01…B-15 pass on current macOS, one display and two displays · B-24…B-26 pass (first run, DMG install, reset) · emergency recovery verified · no Release build contains DEBUG skip paths (automated: `scripts/check-release-build.sh` in CI, plus `testReleaseIgnoresLaunchArgumentOverrides`) · REVIEW.md blockers 1, 2, 7, 8 closed |
 | **0.2** | All 0.1 gates · T-ENG-18…24, T-RES, T-MIG, T-CFG, T-EVT-01…04 green · B-19, B-22, B-23 pass · launch at login verified after reboot · migration verified on a copy of a real 0.1 config |
 | **0.3** | T-ENG-25, T-SCH green · B-16…B-18, B-20 pass · Quick Lock tested with settings open, paused and degraded · history screen shows no forbidden fields |
 | **0.4** | T-ENG-26…29, T-EVD, T-PWD green · camera denied, missing and busy tested on hardware · retention purge verified across a 7-day clock jump · password reset via Mac password verified |

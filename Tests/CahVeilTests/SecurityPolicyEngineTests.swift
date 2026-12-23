@@ -264,6 +264,15 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertFalse(commands.contains { if case .performPrivilegedAction = $0 { return true }; return false })
     }
 
+    // Reset erases everything, so a recent unlock is never enough: always ask again.
+    func testResetAlwaysNeedsFreshAuthentication() {
+        var engine = makeEngine()
+        unlock(&engine, whatsapp, at: t0)
+        let commands = engine.handle(.privilegedActionRequested(.reset), at: t0.addingTimeInterval(5))
+        XCTAssertFalse(commands.contains { if case .performPrivilegedAction = $0 { return true }; return false })
+        XCTAssertTrue(commands.contains { if case .requestAuthentication(_, .privileged(.reset), _) = $0 { return true }; return false })
+    }
+
     // T-ENG-15
     func testRecentTrustedAuthIsReusedWithinThirtySeconds() {
         var engine = makeEngine()

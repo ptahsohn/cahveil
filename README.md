@@ -4,10 +4,24 @@ A macOS menu-bar app that locks the apps you choose. A locked app stays hidden, 
 
 ## Install (0.1.0)
 
-1. Download `CahVeil-0.1.0.dmg` from [Releases](https://github.com/ptahsohn/cahveil/releases) and drag CahVeil to Applications.
+1. Download `CahVeil-0.1.0.dmg` from [Releases](https://github.com/ptahsohn/cahveil/releases), open it, and double-click CahVeil. It offers to install itself into Applications (into `~/Applications` for a standard user, which needs no admin password) and opens the installed copy. Dragging it onto the Applications folder still works.
 2. The build is ad-hoc signed and **not notarized**, so macOS blocks the first launch. Open it once with right-click > Open, or allow it under System Settings > Privacy & Security.
 3. For full-screen protection, give CahVeil the control permission: on macOS 27.3 and later, Privacy & Security > **System & App Protection Override** > add CahVeil > **Choose Apps** > add each app you protect, set to **Always**. Avoid the full override. On earlier macOS, turn CahVeil on under Accessibility.
-4. Click the shield in the menu bar, choose Add, and pick an open app to protect.
+4. A welcome window explains the rest. CahVeil has no Dock icon: it lives in the menu bar as a shield. Click it, choose Add, and pick an open app to protect. Opening CahVeil again while it runs opens Settings.
+
+### Uninstall or start over
+
+CahVeil keeps everything per user, outside the app, so deleting the app leaves your settings behind. It stores nothing in the Keychain. To erase it all, use **Settings › Reset CahVeil…** (needs Touch ID or your password), or quit CahVeil and run:
+
+```bash
+defaults delete com.cahveil.app; defaults delete com.cahvaultlock.app; rm -rf ~/Library/Application\ Support/CahVeil; tccutil reset All com.cahveil.app
+```
+
+| What | Where |
+|---|---|
+| Protected apps, pause state, settings | `~/Library/Preferences/com.cahveil.app.plist` (and `com.cahvaultlock.app.plist` from the old name) |
+| Security event history | `~/Library/Application Support/CahVeil/events.sqlite` |
+| Permissions | macOS privacy database (System & App Protection Override or Accessibility) |
 
 Each new unsigned build counts as a new app to macOS: after updating, remove CahVeil from the permission list and add it again.
 
