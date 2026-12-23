@@ -43,10 +43,10 @@ Quit any running CahVeil instance. In Terminal, from the same project folder, ru
 Or specify a version:
 
 ```bash
-./scripts/build-dmg.sh 0.1.0
+./scripts/build-dmg.sh 0.1.1
 ```
 
-The script regenerates the Xcode project, builds a Release `.app`, and lays out the styled DMG window (light background with a glow, one centred icon, "Double-click CahVeil to open") with [dmgbuild](https://github.com/dmgbuild/dmgbuild), creating `dist/CahVeil-0.1.0.dmg` (ad-hoc signed). dmgbuild is pinned in `scripts/dmg-requirements.txt` and installed on first use into a project-local virtual environment, `.venv-dmg/` (git-ignored); it needs Python 3 and a network connection the first time. The window art comes from `scripts/make-dmg-background.swift` → `Resources/dmg/background.png` and `background@2x.png`; the layout is `scripts/dmg-settings.py`. The script uses /Applications/Xcode.app automatically if xcode-select points at the Command Line Tools.
+The script regenerates the Xcode project, builds a Release `.app`, and lays out the styled DMG window (light background with a glow, one centred icon, "Double-click CahVeil to open") with [dmgbuild](https://github.com/dmgbuild/dmgbuild), creating `dist/CahVeil-0.1.1.dmg` (ad-hoc signed). dmgbuild is pinned in `scripts/dmg-requirements.txt` and installed on first use into a project-local virtual environment, `.venv-dmg/` (git-ignored); it needs Python 3 and a network connection the first time. The window art comes from `scripts/make-dmg-background.swift` → `Resources/dmg/background.png` and `background@2x.png`; the layout is `scripts/dmg-settings.py`. The script uses /Applications/Xcode.app automatically if xcode-select points at the Command Line Tools.
 
 ## 4. Install and launch
 

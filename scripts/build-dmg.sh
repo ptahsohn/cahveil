@@ -12,7 +12,7 @@ command -v xcodegen >/dev/null 2>&1 || { echo "Install XcodeGen: brew install xc
 xcodebuild -version >/dev/null 2>&1 || { echo "Install Xcode first." >&2; exit 1; }
 
 NAME="CahVeil"
-VERSION="${1:-0.1.0}"
+VERSION="${1:-0.1.1}"
 BUILD_DIR="$ROOT/build"
 STAGING="$BUILD_DIR/dmg-staging"
 APP="$BUILD_DIR/Build/Products/Release/$NAME.app"

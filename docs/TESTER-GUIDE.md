@@ -1,4 +1,4 @@
-# CahVeil 0.1 – tester guide
+# CahVeil 0.1.1 – tester guide
 
 Thanks for testing CahVeil. It locks the Mac apps you choose (WhatsApp, Messages, Notes…) behind Touch ID or your Mac password. This is a test build: it is not notarized by Apple, so macOS warns you the first time. That is expected.
 
@@ -6,7 +6,7 @@ Thanks for testing CahVeil. It locks the Mac apps you choose (WhatsApp, Messages
 
 ## Install
 
-1. Open **CahVeil-0.1.0.dmg** and double-click **CahVeil** in the window that appears.
+1. Open **CahVeil-0.1.1.dmg** and double-click **CahVeil** in the window that appears.
 2. macOS says it cannot check CahVeil for malicious software. Click **Done** (not Move to Bin).
 3. Open **System Settings › Privacy & Security**, scroll down to the message about CahVeil, and click **Open Anyway**. Enter your Mac password if asked (on a standard account, an administrator's).
 4. Double-click **CahVeil** in the DMG again and click **Open**, then **Install**. CahVeil copies itself to Applications (or to Applications in your home folder on a standard account) and opens from there. If macOS warns once more, repeat step 3.
