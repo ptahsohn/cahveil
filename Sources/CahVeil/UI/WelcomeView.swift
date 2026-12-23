@@ -21,12 +21,13 @@ struct WelcomeView: View {
                 }
             }
             step(1, "Find CahVeil in the menu bar",
-                 "It has no Dock icon. Look for \(Image(systemName: "lock.shield")) at the top right of the screen. Click it for settings; right-click for the menu. If you cannot see it, check System Settings › Menu Bar, or quit an app whose icon is crowding it.")
+                 Text("It has no Dock icon. Look for the shield ") + Text(Image(systemName: "lock.shield"))
+                    + Text(" at the top right of the screen. Click it for settings; right-click for the menu. If you cannot see it, check System Settings › Menu Bar, or quit an app whose icon is crowding it."))
             step(2, "Turn on keyboard protection",
-                 permitted ? "On. Locked apps cannot receive keystrokes." : InputGuard.setupInstructions) {
+                 Text(permitted ? "On. Locked apps cannot receive keystrokes." : InputGuard.setupInstructions)) {
                 if !permitted { Button("Open Privacy & Security") { InputGuard.requestPermission() } }
             }
-            step(3, "Choose the apps to lock", "Adding an app needs no password; removing one or pausing protection does.") {
+            step(3, "Choose the apps to lock", Text("Adding an app needs no password; removing one or pausing protection does.")) {
                 Button("Choose Apps…", action: onChooseApps)
             }
             HStack {
@@ -41,14 +42,14 @@ struct WelcomeView: View {
         .onReceive(timer) { _ in permitted = InputGuard.isPermitted }
     }
 
-    private func step(_ n: Int, _ title: String, _ text: String,
+    private func step(_ n: Int, _ title: String, _ text: Text,
                       @ViewBuilder action: () -> some View = { EmptyView() }) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(n)").font(.system(size: 13, weight: .bold, design: .rounded))
                 .frame(width: 24, height: 24).background(Circle().fill(accent.opacity(0.2)))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 14, weight: .semibold))
-                Text(text).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                text.font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 action()
             }
         }

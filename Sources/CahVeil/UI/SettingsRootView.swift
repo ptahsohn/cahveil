@@ -29,7 +29,7 @@ struct SettingsRootView: View {
             footer
         }
         .padding(22)
-        .frame(width: 620, height: 600)
+        .frame(minWidth: 620, idealWidth: 620, minHeight: 720, idealHeight: 760)
         .onAppear(perform: refreshApps)
     }
 
@@ -111,10 +111,12 @@ struct SettingsRootView: View {
                         .disabled(!unlocked)
                         Text(app.privacyMode.subtitle).font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
+                    .listRowSeparator(.hidden)
                 }
             }
-            .frame(minHeight: 140)
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            .frame(minHeight: 230, maxHeight: .infinity)
         }
     }
 
@@ -174,7 +176,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             created.title = "CahVeil Settings"
             created.titlebarAppearsTransparent = true
             created.isMovableByWindowBackground = true
-            created.setContentSize(NSSize(width: 620, height: 600))
+            created.styleMask.insert(.resizable)
+            created.setContentSize(NSSize(width: 620, height: 760))
             created.center()
             created.isReleasedWhenClosed = false
             created.delegate = self
