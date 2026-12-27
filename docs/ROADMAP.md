@@ -35,6 +35,7 @@ D7 is a small change to Ptah's order (the log moved from 0.4 to 0.2). Reason: th
 | P1 | Quick Lock shortcut | F-13 | 0.3 |
 | P1 | Tamper resistance and recovery agent | F-10 | 0.3 |
 | P1 | Schedules | F-08 | 0.3 |
+| P1 | False "hide failed" entries and stuck "degraded" status | F-01, F-11 | 0.2 |
 | P2 | Launch at login | F-10 | 0.2 |
 | P2 | Updates and What's New | F-19 | 0.2 |
 | P2 | Security activity log | F-11 | 0.2 (store) / 0.3 (screen) |
@@ -72,6 +73,14 @@ Goal: CahVeil keeps protecting when nobody is watching it.
 - **F-10 (part)** Launch at login through `SMAppService`, restore the protected-app list and re-lock everything that is running at startup.
 - **F-11 (store)** Security Events store: data model, write path, bounded retention, erase-all. No message content ever.
 - **F-19** Updates: part A finds and announces a release and shows What's New; part B installs it in the app.
+- **F-01, F-11 (fix)** False "hide failed" entries and a stuck "degraded" status. *(Backlog, requested 2026-12-27.)*
+  - **Found:** the once-a-second check can run before macOS has finished hiding an app, so it covers the screen and logs `degradedEntered` (`hideFailed`) for a hide still in progress. The three entries seen came 37, 46 and 272 ms after `lockShown`. If the card closes within about 3 s, `degradedCleared` is never logged. Separately, nothing resets the engine's `shieldUnavailable`, so the menu shows "degraded" until CahVeil restarts.
+  - **Fix:**
+    1. `checkCover` and `checkBackgroundExposure` wait until 0.5 s after CahVeil first asked for that hide. Repeated hide requests do not restart the wait. The 0.5 s check in `verifyHidden` stays, so an app macOS really refuses to hide is still covered.
+    2. Log `degradedCleared` whenever a fallback cover ends, with the reason: hidden, unlocked, dismissed or quit.
+    3. Clear the degraded status once a lock card is drawn successfully.
+    4. Add tests for all three.
+  - **Does not fix:** with Card only, an app's content can stay visible for up to about 0.5 s while macOS hides it. Today an early check sometimes covers it sooner by luck. Blackout covers every display at once.
 - Settings storage moves from UserDefaults to a versioned file with migration from 0.1 data ([DATA-MODELS §6](DATA-MODELS.md#6-persistence-and-migration)).
 
 ### 0.3 · Control and recovery
