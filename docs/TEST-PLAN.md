@@ -61,7 +61,7 @@ Table-driven: `(initial state, effective policy, event, time) → (expected stat
 | T-ENG-12 | Card timeout behaves like emergency recovery | F-05.3 |
 | T-ENG-13 | Non-lockable bundle in config → ignored | F-05.2 |
 | T-ENG-14 | Privileged quit without fresh auth → requestAuth(privileged) | F-04.2 |
-| T-ENG-15 | Privileged quit with auth 20 s old → performs | F-04.2 |
+| T-ENG-15 | Opening Settings with auth 20 s old → performs; quit and restart to update → ask again | F-04.2 |
 | T-ENG-16 | Privileged action via face → denied | F-15.4 |
 | T-ENG-17 | Pause expires → active, locks running apps | F-04.4 |
 | T-ENG-18 | Sleep locks all unlocked/grace/exempt apps and clears exceptions | F-09.1 |

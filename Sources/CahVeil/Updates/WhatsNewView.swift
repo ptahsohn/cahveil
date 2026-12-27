@@ -7,10 +7,10 @@ final class RidgeArt {
     static let pixelSize = (width: 780, height: 408)
     private let field: RidgeField
 
-    init(version: AppVersion) {
+    init(version: AppVersion, onLight: Bool) {
         let (w, h) = Self.pixelSize
         field = RidgeField(version: version, width: w, height: h,
-                           mask: Self.mask(version.description, width: w, height: h))
+                           mask: Self.mask(version.description, width: w, height: h), onLight: onLight)
     }
 
     func image(progress: Double) -> CGImage? {
@@ -57,6 +57,8 @@ struct WhatsNewView: View {
     @State private var guardOn = InputGuard.isPermitted
     @FocusState private var gotItFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    private var isLight: Bool { colorScheme == .light }
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private static let sweep: TimeInterval = 1.5
 
@@ -74,8 +76,8 @@ struct WhatsNewView: View {
                         .accessibilityAddTraits(.isHeader)
                     if let previous {
                         HStack(spacing: 12) {
-                            Text(previous.description).foregroundStyle(.white.opacity(0.6))
-                            Image(systemName: "arrow.right").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                            Text(previous.description).foregroundStyle(ink.opacity(0.6))
+                            Image(systemName: "arrow.right").font(.system(size: 12)).foregroundStyle(ink.opacity(0.6))
                             Text(version.description)
                         }
                         .font(.system(size: 16, design: .monospaced))
@@ -92,9 +94,9 @@ struct WhatsNewView: View {
                     Spacer()
                     Button(action: onClose) {
                         Text("Got it").font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Color(white: 0.08))
+                            .foregroundStyle(isLight ? .white : Color(white: 0.08))
                             .padding(.horizontal, 22).frame(height: 44)
-                            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(white: 0.9)))
+                            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(white: isLight ? 0.13 : 0.9)))
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.defaultAction)
@@ -104,10 +106,9 @@ struct WhatsNewView: View {
             .padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 24)
         }
         .frame(width: 520)
-        .foregroundStyle(.white)
-        .background(Color(red: 0.09, green: 0.09, blue: 0.1))
+        .foregroundStyle(ink)
+        .background(isLight ? .white : Color(red: 0.09, green: 0.09, blue: 0.1))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .environment(\.colorScheme, .dark)
         // Otherwise the keyboard starts on Set Up… or What's new, and Space would press that.
         // The window picks its first control when it becomes key, so choose after that;
         // `defaultFocus` had no effect here.
@@ -115,8 +116,10 @@ struct WhatsNewView: View {
             DispatchQueue.main.async { gotItFocused = true }
         }
         .onReceive(timer) { _ in guardOn = InputGuard.isPermitted }
-        .task { await draw() }
+        .task(id: colorScheme) { await draw() } // again if the Mac changes mode while it is open
     }
+
+    private var ink: Color { isLight ? Color(white: 0.1) : .white }
 
     @ViewBuilder
     private var artwork: some View {
@@ -130,16 +133,17 @@ struct WhatsNewView: View {
                 }
             }
         } else {
-            Color(white: 0.055)
+            Color(white: isLight ? 0.965 : 0.055)
         }
     }
 
     private func draw() async {
-        let art = RidgeArt(version: version)
-        if !reduceMotion {
+        let art = RidgeArt(version: version, onLight: isLight)
+        if !reduceMotion, finished == nil {
             self.art = art
             start = Date()
             try? await Task.sleep(nanoseconds: UInt64(Self.sweep * 1_000_000_000))
+            guard !Task.isCancelled else { return }
         }
         finished = art.image(progress: 1)
         self.art = nil
@@ -148,9 +152,9 @@ struct WhatsNewView: View {
     private var closeButton: some View {
         Button(action: onClose) {
             Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(ink.opacity(0.8))
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(Color(white: 0.14)))
+                .background(Circle().fill(Color(white: isLight ? 0.88 : 0.14)))
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.cancelAction)
@@ -163,16 +167,16 @@ struct WhatsNewView: View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Turn the keyboard guard on")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(red: 1, green: 0.82, blue: 0.54))
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(isLight ? Color(red: 0.5, green: 0.28, blue: 0) : Color(red: 1, green: 0.82, blue: 0.54))
                 Text("macOS asks for this permission again after an update. If CahVeil is already in the list, remove it and add it again. Your apps are still locked and hidden.")
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+                    .font(.system(size: 12)).foregroundStyle(ink.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             Button("Set Up…") { InputGuard.requestPermission() }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(red: 0.21, green: 0.15, blue: 0.1)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isLight ? Color(red: 1, green: 0.94, blue: 0.85) : Color(red: 0.21, green: 0.15, blue: 0.1)))
     }
 }
 

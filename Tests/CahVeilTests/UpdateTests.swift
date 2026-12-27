@@ -224,4 +224,14 @@ final class UpdateTests: XCTestCase {
         XCTAssertNotEqual(draw(v020), draw(v011))
         XCTAssertEqual(draw(v020).count, 78 * 40 * 4)
     }
+
+    func testArtworkFollowsLightAndDarkMode() {
+        let empty = [Float](repeating: 0, count: 78 * 40)
+        func brightness(_ onLight: Bool) -> Int {
+            let bytes = RidgeField(version: v020, width: 78, height: 40, mask: empty, onLight: onLight).pixels(progress: 1)
+            return bytes.reduce(0) { $0 + Int($1) } / bytes.count
+        }
+        XCTAssertGreaterThan(brightness(true), 180)
+        XCTAssertLessThan(brightness(false), 100)
+    }
 }

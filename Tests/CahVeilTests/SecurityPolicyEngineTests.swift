@@ -273,18 +273,20 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertTrue(commands.contains { if case .requestAuthentication(_, .privileged(.reset), _) = $0 { return true }; return false })
     }
 
-    // F-19.8: after a cancelled Restart, pressing it again must ask again, even straight
-    // after an unlock.
-    func testRestartToUpdateAsksEveryTime() {
-        var engine = makeEngine()
-        unlock(&engine, whatsapp, at: t0)
-        for second in [5.0, 8.0] {
-            let now = t0.addingTimeInterval(second)
-            let asked = engine.handle(.privilegedActionRequested(.installUpdate), at: now)
-            XCTAssertFalse(asked.contains(.performPrivilegedAction(.installUpdate)))
-            XCTAssertEqual(requestIDs(asked).count, 1)
-            let cancelled = engine.handle(.authCompleted(requestID: requestIDs(asked)[0], outcome: .cancelled), at: now)
-            XCTAssertFalse(cancelled.contains(.performPrivilegedAction(.installUpdate)))
+    // Quit and Restart to update switch protection off for a moment or for good, so they
+    // ask every time: after a cancel, and straight after an unlock.
+    func testQuitAndRestartToUpdateAskEveryTime() {
+        for action in [PrivilegedAction.quit, .installUpdate] {
+            var engine = makeEngine()
+            unlock(&engine, whatsapp, at: t0)
+            for second in [5.0, 8.0] {
+                let now = t0.addingTimeInterval(second)
+                let asked = engine.handle(.privilegedActionRequested(action), at: now)
+                XCTAssertFalse(asked.contains(.performPrivilegedAction(action)))
+                XCTAssertEqual(requestIDs(asked).count, 1)
+                let cancelled = engine.handle(.authCompleted(requestID: requestIDs(asked)[0], outcome: .cancelled), at: now)
+                XCTAssertFalse(cancelled.contains(.performPrivilegedAction(action)))
+            }
         }
     }
 
@@ -292,9 +294,9 @@ final class SecurityPolicyEngineTests: XCTestCase {
     func testRecentTrustedAuthIsReusedWithinThirtySeconds() {
         var engine = makeEngine()
         unlock(&engine, whatsapp, at: t0)
-        let commands = engine.handle(.privilegedActionRequested(.quit), at: t0.addingTimeInterval(20))
-        XCTAssertEqual(commands.last, .performPrivilegedAction(.quit))
-        let later = engine.handle(.privilegedActionRequested(.quit), at: t0.addingTimeInterval(31))
+        let commands = engine.handle(.privilegedActionRequested(.editSettings), at: t0.addingTimeInterval(20))
+        XCTAssertEqual(commands.last, .performPrivilegedAction(.editSettings))
+        let later = engine.handle(.privilegedActionRequested(.editSettings), at: t0.addingTimeInterval(31))
         XCTAssertEqual(requestIDs(later).count, 1)
     }
 
@@ -426,11 +428,11 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertTrue(commands.contains(.cancelAuthentication(requestID: id(1))))
         XCTAssertEqual(engine.handle(.authCompleted(requestID: id(1), outcome: .success), at: t0), [])
 
-        // An unlock 5 s ago would normally cover a quit (T-ENG-15); not across a screen lock.
+        // An unlock 5 s ago would normally open Settings (T-ENG-15); not across a screen lock.
         unlock(&engine, whatsapp, at: t0.addingTimeInterval(10))
         _ = engine.handle(.macLocked(.screenLock), at: t0.addingTimeInterval(12))
-        let quit = engine.handle(.privilegedActionRequested(.quit), at: t0.addingTimeInterval(15))
-        XCTAssertEqual(requestIDs(quit).count, 1)
+        let edit = engine.handle(.privilegedActionRequested(.editSettings), at: t0.addingTimeInterval(15))
+        XCTAssertEqual(requestIDs(edit).count, 1)
     }
 
     func testMacLockWhilePausedKeepsThePause() {

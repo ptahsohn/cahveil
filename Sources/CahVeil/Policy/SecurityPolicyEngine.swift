@@ -414,7 +414,7 @@ struct SecurityPolicyEngine {
 
 extension PrivilegedAction {
     /// Never satisfied by an authentication from the last 30 seconds: ask every time.
-    var needsFreshAuth: Bool { self == .reset || self == .installUpdate }
+    var needsFreshAuth: Bool { [.reset, .installUpdate, .quit].contains(self) }
 
     var logName: String {
         switch self {

@@ -11,17 +11,22 @@ struct RidgeField {
     private let field: [Float]
     private let distance: [Float]
     private let left: RGB, right: RGB
-    private static let ground: Float = 14
+    /// The grey between the ridges: near black, or near white for a Mac in light mode.
+    private let ground: Float
 
-    init(version: AppVersion, width: Int, height: Int, mask: [Float]) {
+    init(version: AppVersion, width: Int, height: Int, mask: [Float], onLight: Bool = false) {
         precondition(mask.count == width * height)
         self.width = width
         self.height = height
         self.mask = mask
+        ground = onLight ? 246 : 14
         let palettes: [(RGB, RGB)] = [((255, 176, 72), (255, 112, 120)),   // amber to coral
                                       ((150, 220, 96), (70, 205, 190)),    // leaf to teal
                                       ((61, 199, 242), (134, 240, 205))]   // CahVeil blue to mint
-        (left, right) = palettes[(version.major + version.minor) % palettes.count]
+        let pair = palettes[(version.major + version.minor) % palettes.count]
+        let shade: Float = onLight ? 0.62 : 1 // deeper, so the number stands out on white
+        left = (pair.0.r * shade, pair.0.g * shade, pair.0.b * shade)
+        right = (pair.1.r * shade, pair.1.g * shade, pair.1.b * shade)
 
         let random = Self.generator(seed: version.description)
         let scale = Float(width) / 780
@@ -60,7 +65,7 @@ struct RidgeField {
                 let light = min(1, faint * (1 - inside) * 0.24 + bright * inside + edge * faint * 0.5)
                 let across = Float(i % width) / Float(width)
                 func channel(_ a: Float, _ b: Float) -> UInt8 {
-                    UInt8(Self.ground + light * (a + (b - a) * across - Self.ground))
+                    UInt8(ground + light * (a + (b - a) * across - ground))
                 }
                 out[i * 4] = channel(left.r, right.r)
                 out[i * 4 + 1] = channel(left.g, right.g)
