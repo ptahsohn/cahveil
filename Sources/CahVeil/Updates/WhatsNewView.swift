@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Draws `RidgeField` as an image, with the version number set in the rounded system font.
