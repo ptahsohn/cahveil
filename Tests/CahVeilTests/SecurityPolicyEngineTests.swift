@@ -373,6 +373,11 @@ final class SecurityPolicyEngineTests: XCTestCase {
         let done = engine.handle(.authCompleted(requestID: id(2), outcome: .success), at: t0)
         XCTAssertTrue(done.contains(.performPrivilegedAction(.disableLaunchAtLogin)))
         XCTAssertTrue(done.contains(.record(.init(.loginItemDisabled, nil, ["reason": "settings"]))))
+
+        // The approval above is 5 s old; it must not cover a second one.
+        let again = engine.handle(.privilegedActionRequested(.disableLaunchAtLogin), at: t0.addingTimeInterval(5))
+        XCTAssertEqual(requestIDs(again), [id(3)])
+        XCTAssertFalse(again.contains(.performPrivilegedAction(.disableLaunchAtLogin)))
     }
 
     // MARK: - Relock when the Mac is left (F-09.1 to F-09.3)

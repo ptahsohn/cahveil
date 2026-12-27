@@ -70,7 +70,7 @@ enum PrivilegedAction: Equatable, Sendable, Hashable {
     case pause(PauseDuration)
     case resume
     case delist(bundleIdentifier: String)
-    /// Stop opening CahVeil at login (F-10.2).
+    /// Stop opening CahVeil at login (F-10.2). Always needs a fresh Touch ID or password.
     case disableLaunchAtLogin
     case editSettings
     /// Erase every CahVeil setting, the event history and its permissions, then start

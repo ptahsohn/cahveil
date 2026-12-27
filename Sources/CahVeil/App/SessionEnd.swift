@@ -3,7 +3,9 @@ import Carbon
 
 /// Log out, restart and shut down (F-10.9). macOS asks every app to quit first, and an app
 /// that refuses stops the restart, so CahVeil lets these through without Touch ID.
-/// If the restart is then cancelled (another app has unsaved work), CahVeil opens again.
+/// macOS quits ordinary apps before menu-bar apps, so cancelling in a save dialog normally
+/// happens before CahVeil is asked at all. If the restart stops after CahVeil has quit
+/// (another menu-bar app refuses), CahVeil opens again.
 enum SessionEnd: String {
     case logOut, restart, shutDown
 
