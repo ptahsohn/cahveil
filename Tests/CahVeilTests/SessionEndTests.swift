@@ -34,6 +34,6 @@ final class SessionEndTests: XCTestCase {
         let path = "/Users/tester/Applications/Cah'Veil \"x\".app"
         let arguments = SessionEnd.reopenArguments(appPath: path)
         XCTAssertEqual(arguments.last, path)
-        XCTAssertEqual(arguments[1], "sleep 5; exec /usr/bin/open -g \"$0\"")
+        XCTAssertEqual(arguments[1], "sleep 5; /usr/bin/open -g \"$0\" || exec /usr/bin/open -g -b com.cahveil.app")
     }
 }

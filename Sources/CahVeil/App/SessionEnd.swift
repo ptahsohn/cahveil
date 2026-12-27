@@ -25,8 +25,10 @@ enum SessionEnd: String {
     }
 
     /// Arguments for /bin/sh. The path is passed as an argument, so it needs no quoting.
+    /// If the path is gone (a quarantined copy runs from a temporary App Translocation
+    /// path that ends with the process), macOS finds CahVeil by its bundle identifier.
     static func reopenArguments(appPath: String) -> [String] {
-        ["-c", "sleep \(reopenDelay); exec /usr/bin/open -g \"$0\"", appPath]
+        ["-c", "sleep \(reopenDelay); /usr/bin/open -g \"$0\" || exec /usr/bin/open -g -b com.cahveil.app", appPath]
     }
 
     static func scheduleReopen() {

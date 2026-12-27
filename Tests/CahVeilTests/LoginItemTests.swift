@@ -46,6 +46,9 @@ final class LoginItemTests: XCTestCase {
         XCTAssertTrue(SelfInstaller.isInApplications(bundlePath: "/Applications/CahVeil.app", homeDirectory: home))
         XCTAssertTrue(SelfInstaller.isInApplications(bundlePath: "/Users/tester/Applications/CahVeil.app", homeDirectory: home))
         XCTAssertFalse(SelfInstaller.isInApplications(bundlePath: "/Volumes/Storage/Dev/build/Release/CahVeil.app", homeDirectory: home))
+        // macOS runs a quarantined copy from a temporary path; never register that one.
+        XCTAssertFalse(SelfInstaller.isInApplications(
+            bundlePath: "/private/var/folders/ab/cd/T/AppTranslocation/1234/d/CahVeil.app", homeDirectory: home))
         XCTAssertFalse(SelfInstaller.isInApplications(bundlePath: "/Users/other/Applications/CahVeil.app", homeDirectory: home))
     }
 }
