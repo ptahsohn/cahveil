@@ -77,13 +77,18 @@ struct MenuBarPanelView: View {
             Text("No protected apps yet. Use Add to protect an open app.")
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 50)
+        } else if store.applications.count <= 2 {
+            appRows
         } else {
-            ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(store.applications) { app in row(app) }
-                }
-            }
-            .frame(maxHeight: 240)
+            // A fixed height: a flexible one is squeezed to a sliver, instead of the panel
+            // growing, when a row above it appears (the update row, for example).
+            ScrollView { appRows }.frame(height: 240)
+        }
+    }
+
+    private var appRows: some View {
+        VStack(spacing: 6) {
+            ForEach(store.applications) { app in row(app) }
         }
     }
 
