@@ -18,6 +18,7 @@ struct MenuBarPanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             InputGuardStatusRow(compact: true)
+            UpdateRow()
             Divider()
             HStack {
                 Text("Protected apps").font(.subheadline.weight(.semibold))

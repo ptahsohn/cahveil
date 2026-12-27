@@ -29,6 +29,7 @@ Conventions:
 | F-16 | Temporary exceptions | P3 | 0.5 |
 | F-17 | Per-window shields and exclusions | P3 | 0.5 |
 | F-18 | Close-on-quit protection | P3 | 0.5 |
+| F-19 | Updates and What's New | P2 | 0.2 |
 
 ---
 
@@ -282,3 +283,21 @@ macOS gives third-party apps no public API to rewrite or suppress other apps' no
 - F-18.3 An optional "Close inactive protected apps after N minutes" setting (MakLock's auto-close) MAY reuse the same path, off by default, with a warning about unsaved work.
 
 **Events:** `appsHiddenOnQuit`, `appsClosedOnQuit`, `appCloseRefused`.
+
+## F-19 Updates and What's New
+
+**Part A: find and announce (0.2)**
+
+- F-19.1 With **Automatic updates** on (default), CahVeil MUST ask GitHub for the latest published release about 10 s after launch and then once a day. Drafts, pre-releases and unreadable version tags are never offered. A failed automatic check says nothing and is tried again an hour later.
+- F-19.2 A newer release shows as a dot on the menu bar shield and one row in the panel. No alert, no notification, and nothing downloads or restarts by itself.
+- F-19.3 With Automatic updates off, CahVeil MUST NOT contact GitHub and MUST show no dot. "Check Now" in Settings still works. The switch needs no authentication, because it changes no lock.
+- F-19.4 "Download" opens the release's DMG in the browser. The link MUST be an `https://github.com/ptahsohn/cahveil/releases/` address; anything else opens the releases page. The user quits CahVeil (authenticated, F-04.1) and opens the DMG, which installs itself.
+- F-19.5 The first launch of a newer version shows the What's New window once: the new version, the previous one if known, and a link to the releases page. It MUST wait while a lock card is up, sit below the card and covers, and never show on a first install or a downgrade. If the keyboard guard's permission is missing it MUST say so, because macOS drops it when an ad-hoc signed app changes.
+- F-19.6 The artwork is computed from the version number (`RidgeField`), so each release has its own and none has to be drawn. With Reduce Motion on it appears finished.
+
+**Part B: install in the app (0.2)**
+
+- F-19.7 CahVeil downloads the update itself, verifies it against a CahVeil signing key built into the app, and installs it on Restart. A download that does not match MUST be deleted and never opened.
+- F-19.8 Restart MUST need Touch ID or the password, like Quit. Otherwise "update" would be a way to switch protection off.
+
+**Privacy:** the check is one unauthenticated request to `api.github.com` with no identifier, cookie or version in it. GitHub sees the Mac's IP address.

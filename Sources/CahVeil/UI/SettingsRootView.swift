@@ -37,6 +37,9 @@ struct SettingsRootView: View {
                 }
                 .frame(width: 180)
             }
+            Divider()
+            UpdateSettingsView()
+            Divider()
             footer
         }
         .padding(22)
@@ -127,7 +130,7 @@ struct SettingsRootView: View {
                 }
             }
             .listStyle(.inset(alternatesRowBackgrounds: true))
-            .frame(minHeight: 230, maxHeight: .infinity)
+            .frame(minHeight: 180, maxHeight: .infinity)
         }
     }
 
