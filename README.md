@@ -57,7 +57,7 @@ Developer aid: Debug builds append every engine event and command to the file na
 
 1. CahVeil is a privacy layer running as your user, not OS-enforced access control. Anyone who can run commands as you, an administrator, or someone with your Mac password can get past it.
 2. Notification banners from protected apps still show their content (see F-14 in the specs).
-3. CahVeil opens at login, but macOS starts login items and reopens your windows in no fixed order. A protected app can be on screen for a moment before CahVeil is up and locks it. There is no recovery after a kill yet (0.3).
+3. CahVeil opens at login, but macOS starts login items and reopens your windows in no fixed order. A protected app can be on screen for a moment before CahVeil is up and locks it. Log out, restart and shut down close CahVeil without Touch ID; if you cancel the restart, CahVeil opens again after about 5 seconds, and protected apps can be opened during that gap. There is no recovery after a kill yet (0.3).
 4. Authentication uses macOS `deviceOwnerAuthentication`: Touch ID with the Mac login password as fallback. A separate CahVeil password is planned for 0.4.
 5. Builds are ad-hoc signed, not notarized.
 

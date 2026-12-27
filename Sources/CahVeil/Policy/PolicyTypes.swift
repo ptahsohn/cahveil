@@ -135,7 +135,7 @@ enum SecurityEventType: String, Sendable {
     case protectionPaused, protectionResumed, appDelisted, settingsChanged
     case degradedEntered, degradedCleared, nonLockableIgnored
     case logErased
-    case loginItemEnabled, loginItemDisabled
+    case loginItemEnabled, loginItemDisabled, quitForSessionEnd
 }
 
 struct SecurityEventRecord: Equatable, Sendable {

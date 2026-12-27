@@ -193,6 +193,7 @@ Ptah's example override: WhatsApp with idle 1 min and schedule "weekdays 09:00 t
 - F-10.1 CahVeil MUST start at login (`SMAppService`), load configuration, and run the startup scan (F-03.2).
 - F-10.2 The user MUST be able to see and change this in Settings and in System Settings > General > Login Items. Turning it off is privileged.
 - F-10.2a On by default, and only for a copy in `/Applications` or `~/Applications`. CahVeil registers itself once per build (an update can lose the registration). If the item was switched off or removed in System Settings, CahVeil MUST NOT add itself back; it MUST show that in Settings and record `loginItemDisabled`.
+- F-10.9 Log out, restart and shut down MUST NOT be blocked: CahVeil recognises the reason on macOS's quit event, hides the protected apps and quits without authentication. If the session is still there 5 s later (the restart was cancelled), it MUST open again and lock everything. **Accepted risk (Ptah, 27 Dec 2026):** during those seconds protected apps can be opened unlocked, and a program running as the user could imitate that quit event. Every other quit stays privileged.
 
 **Recovery agent (0.3)**
 
@@ -205,7 +206,7 @@ Ptah's example override: WhatsApp with idle 1 min and schedule "weekdays 09:00 t
 
 **Limitations to document in-app:** an administrator or anyone who can run commands as the user can unload the agent, revoke the background item, edit files or delete the app. CahVeil records what it can see and recovers what it can; it cannot prevent this.
 
-**Events:** `loginItemEnabled`, `loginItemDisabled`, `appStarted`, `appQuitAuthorised`, `uncleanShutdownDetected`, `agentRegistered`, `agentDisabled`, `safeModeEntered`, `uninstalled`.
+**Events:** `loginItemEnabled`, `loginItemDisabled`, `quitForSessionEnd`, `appStarted`, `appQuitAuthorised`, `uncleanShutdownDetected`, `agentRegistered`, `agentDisabled`, `safeModeEntered`, `uninstalled`.
 
 ## F-11 Security activity log
 
