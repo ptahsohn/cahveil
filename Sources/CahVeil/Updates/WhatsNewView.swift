@@ -108,8 +108,12 @@ struct WhatsNewView: View {
         .background(Color(red: 0.09, green: 0.09, blue: 0.1))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .environment(\.colorScheme, .dark)
-        // Otherwise the keyboard starts on Set Up…, and Space would ask for the permission.
-        .defaultFocus($gotItFocused, true)
+        // Otherwise the keyboard starts on Set Up… or What's new, and Space would press that.
+        // The window picks its first control when it becomes key, so choose after that;
+        // `defaultFocus` had no effect here.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            DispatchQueue.main.async { gotItFocused = true }
+        }
         .onReceive(timer) { _ in guardOn = InputGuard.isPermitted }
         .task { await draw() }
     }
