@@ -65,9 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         popover.animates = true
         popover.contentViewController = NSHostingController(rootView: MenuBarPanelView(
             onOpenSettings: { [weak self] in self?.popover.performClose(nil); self?.openSettings() },
-            onQuit: { [weak self] in self?.popover.performClose(nil); self?.confirmQuit() }))
+            onQuit: { [weak self] in self?.popover.performClose(nil); self?.confirmQuit() },
+            onRestartToUpdate: { [weak self] in self?.popover.performClose(nil); self?.runtime.request(.installUpdate) }))
 
         runtime.onQuitAuthorised = { [weak self] in self?.hideSelectedAppsAndQuit() }
+        runtime.onUpdateAuthorised = { [weak self] in self?.installUpdate() }
         runtime.onResetAuthorised = { [weak self] in
             SettingsReset.eraseAndScheduleRestart()
             self?.quitAuthorised = true
@@ -174,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updateDot.isHidden = true
             button.addSubview(updateDot)
         }
+        UpdatePackage.deleteDownloads() // from an earlier run
         let updates = UpdateChecker.shared
         updateSubscription = updates.$available.combineLatest(updates.$automatic)
             .sink { [weak self] release, automatic in
@@ -220,7 +223,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func hideSelectedAppsAndQuit() {
-        store.hideSelectedRunningApplications { [weak self] failedToHide in
+        hideSelectedApps { [weak self] hidden in
+            guard hidden else { return }
+            self?.quitAuthorised = true
+            NSApp.terminate(nil)
+        }
+    }
+
+    /// Restart to update (F-19.7): check and unpack the DMG, hide the selected apps, swap
+    /// the app and open it again. Until the swap, any failure leaves this copy running.
+    private func installUpdate() {
+        let updates = UpdateChecker.shared
+        guard let (release, dmg) = updates.beginInstall() else { return }
+        let app = Bundle.main.bundleURL
+        Task {
+            do {
+                let staged = try await Task.detached(priority: .userInitiated) {
+                    try UpdatePackage.stage(dmg, version: release.version, replacing: app)
+                }.value
+                hideSelectedApps { [weak self] hidden in
+                    guard hidden else {
+                        UpdatePackage.discardStaged(staged)
+                        return updates.installPostponed(dmg)
+                    }
+                    do {
+                        try UpdatePackage.replace(app, with: staged)
+                    } catch {
+                        return updates.installFailed(.replace)
+                    }
+                    try? UpdatePackage.openAfterQuit(app)
+                    self?.quitAuthorised = true
+                    NSApp.terminate(nil)
+                }
+            } catch {
+                updates.installFailed(error as? UpdateFailure ?? .contents)
+            }
+        }
+    }
+
+    private func hideSelectedApps(_ completion: @escaping (_ hidden: Bool) -> Void) {
+        store.hideSelectedRunningApplications { failedToHide in
             guard failedToHide.isEmpty else {
                 let failure = NSAlert()
                 failure.alertStyle = .critical
@@ -228,10 +270,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 failure.informativeText = "CahVeil will remain running to avoid leaving selected apps exposed. Check these apps and try again: \(failedToHide.joined(separator: ", "))."
                 failure.addButton(withTitle: "OK")
                 failure.runModal()
-                return
+                return completion(false)
             }
-            self?.quitAuthorised = true
-            NSApp.terminate(nil)
+            completion(true)
         }
     }
 }

@@ -668,7 +668,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
         let app = apps.randomElement(using: &rng)!
         let request = requests.randomElement(using: &rng) ?? UUID()
         let outcomes: [AuthOutcome] = [.success, .failed, .cancelled]
-        let actions: [PrivilegedAction] = [.quit, .pause(.minutes(15)), .pause(.untilNextLogin), .resume, .editSettings,
+        let actions: [PrivilegedAction] = [.quit, .installUpdate, .pause(.minutes(15)), .pause(.untilNextLogin), .resume, .editSettings,
                                            .delist(bundleIdentifier: notes.bundleIdentifier)]
         switch Int.random(in: 0..<18, using: &rng) {
         case 0: return .appLaunched(app)

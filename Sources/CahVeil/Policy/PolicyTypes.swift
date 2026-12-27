@@ -71,6 +71,8 @@ enum PrivilegedAction: Equatable, Sendable, Hashable {
     case resume
     case delist(bundleIdentifier: String)
     case editSettings
+    /// Replace CahVeil with the downloaded update and open it again (F-19.8).
+    case installUpdate
     /// Erase every CahVeil setting, the event history and its permissions, then start
     /// afresh. Always needs a fresh Touch ID or password, never a recent one.
     case reset

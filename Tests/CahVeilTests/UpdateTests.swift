@@ -73,11 +73,12 @@ final class UpdateTests: XCTestCase {
     // MARK: Checker
 
     @MainActor
-    private func checker(_ result: @escaping () async throws -> AppRelease?) -> UpdateChecker {
+    private func checker(downloader: UpdateChecker.Downloader? = nil,
+                         _ result: @escaping () async throws -> AppRelease?) -> UpdateChecker {
         let name = "cahveil.tests.update.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        return UpdateChecker(defaults: defaults, current: v011, fetch: result)
+        return UpdateChecker(defaults: defaults, current: v011, fetch: result, downloader: downloader)
     }
 
     @MainActor
@@ -119,6 +120,97 @@ final class UpdateTests: XCTestCase {
         XCTAssertNil(c.lastCheck, "a failed check must be tried again")
         await c.check(byUser: true, now: t0)
         XCTAssertEqual(c.status, .failed)
+    }
+
+    // MARK: Download in the app
+
+    private var signed: AppRelease {
+        AppRelease(version: v020, download: AppRelease.page, signature: AppRelease.page)
+    }
+    private let dmg = URL(fileURLWithPath: "/nonexistent/CahVeil-0.2.0.dmg")
+
+    /// Lets the download task run until it leaves the downloading state.
+    @MainActor
+    private func settle(_ c: UpdateChecker) async {
+        for _ in 0..<1000 {
+            guard case .downloading = c.package else { return }
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+    }
+
+    @MainActor
+    func testAutomaticUpdatesDownloadQuietlyAndWaitForRestart() async {
+        let (release, file) = (signed, dmg)
+        let c = checker(downloader: { _, _ in file }) { release }
+        XCTAssertNil(c.beginInstall())
+        await c.check(byUser: false, now: t0)
+        await settle(c)
+        XCTAssertEqual(c.package, .ready(file))
+        XCTAssertEqual(c.beginInstall()?.dmg, file)
+        XCTAssertEqual(c.package, .installing)
+        XCTAssertNil(c.beginInstall(), "installed twice")
+        c.installPostponed(file)
+        XCTAssertEqual(c.package, .ready(file))
+        c.setAutomatic(false)
+        XCTAssertEqual(c.package, .none)
+    }
+
+    @MainActor
+    func testWithAutomaticOffNothingDownloadsUntilAsked() async {
+        let (release, file) = (signed, dmg)
+        var downloads = 0
+        let c = checker(downloader: { _, _ in downloads += 1; return file }) { release }
+        c.setAutomatic(false)
+        await c.check(byUser: true, now: t0)
+        XCTAssertEqual(c.available, release)
+        XCTAssertEqual(c.package, .none)
+        c.download()
+        await settle(c)
+        XCTAssertEqual(c.package, .ready(file))
+        XCTAssertEqual(downloads, 1)
+    }
+
+    @MainActor
+    func testOnlyABadSignatureIsReportedWhenNobodyAsked() async {
+        let release = signed
+        let offline = checker(downloader: { _, _ in throw UpdateFailure.download }) { release }
+        await offline.check(byUser: false, now: t0)
+        await settle(offline)
+        XCTAssertEqual(offline.package, .none)
+        offline.download()
+        await settle(offline)
+        XCTAssertEqual(offline.package, .failed(.download))
+
+        let forged = checker(downloader: { _, _ in throw UpdateFailure.signature }) { release }
+        await forged.check(byUser: false, now: t0)
+        await settle(forged)
+        XCTAssertEqual(forged.package, .failed(.signature))
+        XCTAssertNil(forged.beginInstall())
+    }
+
+    @MainActor
+    func testACancelledDownloadNeverBecomesReady() async {
+        let (release, file) = (signed, dmg)
+        let c = checker(downloader: { _, _ in
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            return file
+        }) { release }
+        await c.check(byUser: false, now: t0)
+        XCTAssertEqual(c.package, .downloading(0))
+        c.cancelDownload()
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        XCTAssertEqual(c.package, .none)
+    }
+
+    @MainActor
+    func testAnUnsignedReleaseIsNotDownloadedInTheApp() async {
+        let file = dmg
+        let release = AppRelease(version: v020, download: AppRelease.page)
+        let c = checker(downloader: { _, _ in file }) { release }
+        await c.check(byUser: false, now: t0)
+        XCTAssertFalse(c.installsInApp)
+        XCTAssertEqual(c.package, .none)
     }
 
     // MARK: Artwork

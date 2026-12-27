@@ -161,6 +161,8 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-26 | Settings › Reset CahVeil… | Always asks for Touch ID or password, even right after an unlock; then CahVeil restarts with no protected apps, no history, permissions reset, and the welcome window |
 | B-29 | Updates: run a build older than the latest release; then switch Automatic updates off and relaunch | On: a dot on the shield and a row in the panel within about 15 s; Download opens the DMG in the browser. Off: the dot and row go at once and do not come back, and Check Now still finds the release |
 | B-30 | Install a newer version over an older one with a protected app in front | The lock card comes first. What's New shows only after it is gone, once, with both versions, and lists the keyboard guard if macOS dropped the permission. It does not show again on relaunch |
+| B-31 | Updates in the app: with a signed newer release, wait for "ready", press Restart, cancel Touch ID, press Restart again and authenticate, with a protected app open | Cancel changes nothing. After Touch ID the protected app hides, CahVeil closes and reopens as the new version within a few seconds, and the app is locked |
+| B-32 | Updates in the app: publish a test release whose DMG was changed after signing | "The update was not installed" in the panel, no DMG left in `~/Library/Caches/com.cahveil.app/Updates`, the old version still running |
 
 ### Automated smoke run
 

@@ -55,6 +55,7 @@ struct WhatsNewView: View {
     @State private var finished: CGImage?
     @State private var start: Date?
     @State private var guardOn = InputGuard.isPermitted
+    @FocusState private var gotItFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private static let sweep: TimeInterval = 1.5
@@ -97,6 +98,7 @@ struct WhatsNewView: View {
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.defaultAction)
+                    .focused($gotItFocused)
                 }
             }
             .padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 24)
@@ -106,6 +108,8 @@ struct WhatsNewView: View {
         .background(Color(red: 0.09, green: 0.09, blue: 0.1))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .environment(\.colorScheme, .dark)
+        // Otherwise the keyboard starts on Set Up…, and Space would ask for the permission.
+        .defaultFocus($gotItFocused, true)
         .onReceive(timer) { _ in guardOn = InputGuard.isPermitted }
         .task { await draw() }
     }

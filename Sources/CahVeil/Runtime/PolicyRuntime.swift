@@ -16,6 +16,8 @@ final class PolicyRuntime: ObservableObject {
 
     /// Called once the engine has authorised a quit.
     var onQuitAuthorised: (() -> Void)?
+    /// Restart to update authorised (F-19.8).
+    var onUpdateAuthorised: (() -> Void)?
     /// Reset authorised: the app erases its data and starts again (SettingsReset).
     var onResetAuthorised: (() -> Void)?
 
@@ -409,6 +411,8 @@ final class PolicyRuntime: ObservableObject {
             settingsTimer = Timer.scheduledTimer(withTimeInterval: Self.settingsSessionLength, repeats: false) { [weak self] _ in
                 Task { @MainActor in self?.endSettingsSession() }
             }
+        case .installUpdate:
+            onUpdateAuthorised?()
         case .reset:
             onResetAuthorised?()
         case .pause, .resume:

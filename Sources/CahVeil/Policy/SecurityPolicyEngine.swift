@@ -347,7 +347,7 @@ struct SecurityPolicyEngine {
             resume(&out)
         case .delist(let id):
             out.append(.record(.init(.appDelisted, id)))
-        case .editSettings, .quit:
+        case .editSettings, .quit, .installUpdate:
             break
         case .reset:
             collapseCurtain(&out)
@@ -420,6 +420,7 @@ extension PrivilegedAction {
         case .resume: "resume"
         case .delist: "delist"
         case .editSettings: "editSettings"
+        case .installUpdate: "installUpdate"
         case .reset: "reset"
         }
     }
@@ -431,6 +432,7 @@ extension PrivilegedAction {
         case .resume: "resume CahVeil protection"
         case .delist: "remove an app from CahVeil protection"
         case .editSettings: "change CahVeil security settings"
+        case .installUpdate: "restart CahVeil and install the update"
         case .reset: "erase all CahVeil settings and start over"
         }
     }
