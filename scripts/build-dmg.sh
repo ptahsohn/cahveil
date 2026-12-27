@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds a Release CahVeil.app (ad-hoc signed) and packages it into a
-# drag-to-Applications DMG. Local/development distribution only: not notarized.
+# styled DMG (double-click CahVeil to install). Local/development distribution only: not notarized.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -12,7 +12,7 @@ command -v xcodegen >/dev/null 2>&1 || { echo "Install XcodeGen: brew install xc
 xcodebuild -version >/dev/null 2>&1 || { echo "Install Xcode first." >&2; exit 1; }
 
 NAME="CahVeil"
-VERSION="${1:-0.1.0}"
+VERSION="${1:-0.1.1}"
 BUILD_DIR="$ROOT/build"
 STAGING="$BUILD_DIR/dmg-staging"
 APP="$BUILD_DIR/Build/Products/Release/$NAME.app"
@@ -27,10 +27,17 @@ xcodebuild -project "$NAME.xcodeproj" -scheme "$NAME" -configuration Release \
 [[ -d "$APP" ]] || { echo "App bundle not found: $APP" >&2; exit 1; }
 codesign --verify --deep --strict "$APP"
 
-rm -rf "$STAGING" && mkdir -p "$STAGING" "$ROOT/dist"
-ditto "$APP" "$STAGING/$NAME.app"
-ln -s /Applications "$STAGING/Applications"
+mkdir -p "$ROOT/dist"
 rm -f "$DMG"
-hdiutil create -volname "$NAME $VERSION" -srcfolder "$STAGING" -fs HFS+ -ov -format UDZO "$DMG"
+# Styled window (Resources/dmg/background*.png, scripts/dmg-settings.py) via dmgbuild,
+# pinned in scripts/dmg-requirements.txt and kept in a project-local venv.
+VENV="$ROOT/.venv-dmg"
+if [[ ! -x "$VENV/bin/dmgbuild" ]]; then
+  python3 -m venv "$VENV"
+  "$VENV/bin/pip" install -q -r "$ROOT/scripts/dmg-requirements.txt"
+fi
+"$VENV/bin/dmgbuild" -s "$ROOT/scripts/dmg-settings.py" \
+  -D app="$APP" -D background="$ROOT/Resources/dmg/background.png" \
+  "$NAME $VERSION" "$DMG"
 hdiutil verify "$DMG"
 echo "Created $DMG (ad-hoc signed, not notarized; local testing only)."
