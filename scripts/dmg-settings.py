@@ -24,4 +24,6 @@ show_pathbar = False
 show_sidebar = False
 icon_size = 128
 text_size = 13
-icon_locations = {appname: (320, 138)}
+# dmgbuild stores the art as a hidden file. Below the window's edge, it stays out of
+# sight even when Finder shows hidden files.
+icon_locations = {appname: (320, 138), ".background.tiff": (320, 900)}

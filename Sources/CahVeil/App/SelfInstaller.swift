@@ -64,11 +64,7 @@ enum SelfInstaller {
         ask.addButton(withTitle: "Cancel")
         guard ask.runModal() == .alertFirstButtonReturn else { return true }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.trashItem(at: destination, resultingItemURL: nil)
-            }
-            try FileManager.default.copyItem(at: Bundle.main.bundleURL, to: destination)
+            try install(Bundle.main.bundleURL, to: destination)
         } catch {
             alert("CahVeil could not be installed",
                   "\(error.localizedDescription)\n\nYou can still drag CahVeil from this window into your Applications folder in Finder.")
@@ -84,6 +80,44 @@ enum SelfInstaller {
             }
         }
         return true
+    }
+
+    /// Copies `source` to `destination`, moving a copy already there to the Bin.
+    /// The new copy is complete before the old one moves: when macOS runs the installed app
+    /// from its temporary place (App Translocation), `source` is a view of that same old copy.
+    static func install(_ source: URL, to destination: URL, moveToBin: (URL) throws -> URL? = moveToBin) throws {
+        let files = FileManager.default
+        let folder = destination.deletingLastPathComponent()
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
+        defer { try? files.removeItem(at: staging) }
+        let staged = staging.appendingPathComponent(destination.lastPathComponent, isDirectory: true)
+        try files.copyItem(at: source, to: staged)
+        try clearQuarantine(staged)
+
+        let old = files.fileExists(atPath: destination.path) ? try moveToBin(destination) : nil
+        do {
+            try files.moveItem(at: staged, to: destination)
+        } catch {
+            if let old { try? files.moveItem(at: old, to: destination) }
+            throw error
+        }
+    }
+
+    static func moveToBin(_ item: URL) throws -> URL? {
+        var moved: NSURL?
+        try FileManager.default.trashItem(at: item, resultingItemURL: &moved)
+        return moved as URL?
+    }
+
+    /// A copy made from a downloaded disk image inherits its quarantine flag, and macOS would
+    /// then run the installed app from a temporary read-only place at every launch. Only for our
+    /// own copy: the user has already allowed this app and pressed Install.
+    static func clearQuarantine(_ app: URL) throws {
+        let inside = FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        for item in [app] + inside where removexattr(item.path, "com.apple.quarantine", XATTR_NOFOLLOW) != 0 && errno != ENOATTR {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EPERM)
+        }
     }
 
     @MainActor
