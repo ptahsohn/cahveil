@@ -79,7 +79,7 @@ Table-driven: `(initial state, effective policy, event, time) → (expected stat
 | T-ENG-30 | Exception expiry → locked; relaunch does not extend it | F-16.3 |
 | T-ENG-31 | Crash-loop guard → safe mode | F-10.7 |
 
-**Invariants (T-ENG-INV):** property-based runs feed random event sequences (seeded, 10 000 sequences per run) and check invariants I-1 to I-5 from [SECURITY-STATES §1](SECURITY-STATES.md#1-per-app-lock-lifecycle) after every step, plus: no `unhideAndActivate` is ever emitted for an app that is not `Unlocked`; every lock-state change, curtain change and mode change emits at least one `record` that names the app (or a global pause/resume record). "At least one" rather than "exactly one" because a successful unlock deliberately records both `authSucceeded` and `unlockGranted`. A self-test proves the checker flags each rule. I-5 joins the run when sleep, screen lock and Quick Lock events exist (0.2, 0.3).
+**Invariants (T-ENG-INV):** property-based runs feed random event sequences (seeded, 10 000 sequences per run) and check invariants I-1 to I-6 from [SECURITY-STATES §1](SECURITY-STATES.md#1-per-app-lock-lifecycle) after every step, plus: no `unhideAndActivate` is ever emitted for an app that is not `Unlocked`; every lock-state change, curtain change and mode change emits at least one `record` that names the app (or a global pause/resume record). "At least one" rather than "exactly one" because a successful unlock deliberately records both `authSucceeded` and `unlockGranted`. A self-test proves the checker flags each rule. I-5 covers sleep, screen lock, screen saver and user switch; Quick Lock joins it in 0.3.
 
 **Determinism (T-ENG-DET):** replay recorded event logs twice and compare command streams byte for byte.
 
@@ -154,6 +154,8 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-21 | Copy the protected app and change its bundle ID | Known limit; `identityMismatch` where detectable |
 | B-22 | Close the lid, open, wake | All apps locked |
 | B-23 | Fast user switch away and back | All apps locked |
+| B-27 | Unlock two apps with "Relock when switching away" off, one of them full screen. Lock the screen (⌃⌘Q); repeat with the screen saver | On return both are locked or covered. Using Touch ID to log in unlocks neither app |
+| B-28 | Set idle to 1 minute, unlock an app, leave the Mac alone | The app hides within about 65 s. Unlock it again with Touch ID only, without the mouse or keyboard: it stays open for another minute |
 | B-24 | First launch on a fresh standard (non-admin) account | Within 5 s CahVeil is visibly running: the welcome window shows and names the menu-bar shield. Opening CahVeil again opens Settings |
 | B-25 | Double-click CahVeil inside the mounted DMG (admin, then standard account; with an older copy installed; with CahVeil already running) | Offers to install; installs to /Applications (admin) or ~/Applications (standard), old copy to the Bin; opens the installed copy. If CahVeil is running it says to quit it from the menu first and never force-quits it |
 | B-26 | Settings › Reset CahVeil… | Always asks for Touch ID or password, even right after an unlock; then CahVeil restarts with no protected apps, no history, permissions reset, and the welcome window |
@@ -183,7 +185,7 @@ A milestone ships (and only then the version number changes) when all of the fol
 | Milestone | Gate |
 |---|---|
 | **0.1** | T-ENG-01…15, T-ENG-17, T-ENG-INV, T-ENG-DET green · B-01…B-15 pass on current macOS, one display and two displays · B-24…B-26 pass (first run, DMG install, reset) · emergency recovery verified · no Release build contains DEBUG skip paths (automated: `scripts/check-release-build.sh` in CI, plus `testReleaseIgnoresLaunchArgumentOverrides`) · REVIEW.md blockers 1, 2, 7, 8 closed |
-| **0.2** | All 0.1 gates · T-ENG-18…24, T-RES, T-MIG, T-CFG, T-EVT-01…04 green · B-19, B-22, B-23 pass · launch at login verified after reboot · migration verified on a copy of a real 0.1 config |
+| **0.2** | All 0.1 gates · T-ENG-18…24, T-RES, T-MIG, T-CFG, T-EVT-01…04 green · B-19, B-22, B-23, B-27, B-28 pass · launch at login verified after reboot · migration verified on a copy of a real 0.1 config |
 | **0.3** | T-ENG-25, T-SCH green · B-16…B-18, B-20 pass · Quick Lock tested with settings open, paused and degraded · history screen shows no forbidden fields |
 | **0.4** | T-ENG-26…29, T-EVD, T-PWD green · camera denied, missing and busy tested on hardware · retention purge verified across a 7-day clock jump · password reset via Mac password verified |
 | **0.5** | Notification spike report published with verified and unverified cases · F-17 tracked windows on two displays and Spaces · exceptions expire correctly across relaunch (T-ENG-30) · close-on-quit never loses unsaved work in TextEdit, Pages, VS Code |

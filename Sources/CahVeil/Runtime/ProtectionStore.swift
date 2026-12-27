@@ -7,6 +7,7 @@ import AppKit
 final class ProtectionStore: ObservableObject {
     static let shared = ProtectionStore()
     @Published private(set) var applications: [ProtectedApplication] = [] { didSet { save() } }
+    @Published private(set) var idleTimeout: IdleTimeout = .standard
 
     private let defaults: UserDefaults
     private let domainName: String
@@ -14,6 +15,7 @@ final class ProtectionStore: ObservableObject {
     private let launchArguments: [String: Any]
     private let applicationsKey = "cahveil.protectedApplications"
     private let pausedUntilKey = "cahveil.pausedUntil"
+    private let idleTimeoutKey = "cahveil.idleTimeoutMinutes"
 
     /// - Parameters:
     ///   - domainName: the defaults domain that holds saved settings (the bundle ID for
@@ -38,6 +40,10 @@ final class ProtectionStore: ObservableObject {
             // override, as the smoke test uses, would otherwise become a saved setting).
             _applications = Published(initialValue: decoded.filter { !NonLockableApps.contains($0.bundleIdentifier) })
         }
+        // Missing or unknown value: the default, never "no idle lock".
+        if let minutes = storedValue(forKey: idleTimeoutKey) as? Int, let saved = IdleTimeout(rawValue: minutes) {
+            _idleTimeout = Published(initialValue: saved)
+        }
     }
 
     /// The app was called CahVaultLock (bundle id com.cahvaultlock.app) before it was
@@ -52,7 +58,8 @@ final class ProtectionStore: ObservableObject {
     var policies: [AppPolicy] {
         applications.filter(\.isEnabled).map {
             AppPolicy(bundleIdentifier: $0.bundleIdentifier, displayName: $0.displayName,
-                      appearance: $0.privacyMode, relockOnSwitch: $0.relockOnSwitch)
+                      appearance: $0.privacyMode, relockOnSwitch: $0.relockOnSwitch,
+                      idleTimeout: idleTimeout.seconds)
         }
     }
 
@@ -73,6 +80,12 @@ final class ProtectionStore: ObservableObject {
     func update(_ bundleIdentifier: String, _ change: (inout ProtectedApplication) -> Void) {
         guard let index = applications.firstIndex(where: { $0.bundleIdentifier == bundleIdentifier }) else { return }
         change(&applications[index])
+    }
+
+    /// Call only inside an authorised settings session (F-04.2).
+    func setIdleTimeout(_ timeout: IdleTimeout) {
+        idleTimeout = timeout
+        defaults.set(timeout.rawValue, forKey: idleTimeoutKey)
     }
 
     // MARK: Protection mode (one persisted flag, F-04.3)

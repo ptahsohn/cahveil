@@ -29,6 +29,13 @@ struct AppPolicy: Equatable, Sendable {
     var displayName: String
     var appearance: PrivacyMode
     var relockOnSwitch: Bool
+    /// Seconds without input after which an unlocked app locks again (F-09.3); nil = never.
+    var idleTimeout: TimeInterval? = nil
+}
+
+/// Why the whole Mac just became unattended (F-09.1).
+enum MacLockTrigger: String, Equatable, Sendable, CaseIterable {
+    case sleep, screenLock, screenSaver, userSwitch
 }
 
 enum AppLockState: Equatable, Sendable {
@@ -109,13 +116,18 @@ enum PolicyEvent: Equatable, Sendable {
     case lockCardDismissed
     case privilegedActionRequested(PrivilegedAction)
     case timerFired(TimerID)
+    /// The Mac is going to sleep, locked its screen, started the screen saver, or
+    /// switched to another user.
+    case macLocked(MacLockTrigger)
+    /// Nobody has touched the keyboard, mouse or trackpad for this long.
+    case idleReached(seconds: TimeInterval)
     case shieldFailed(bundleIdentifier: String)
 }
 
 enum SecurityEventType: String, Sendable {
     case lockShown, lockReasserted, lockAbandoned, unlockGranted, lockCardTimedOut
     case appLaunchedProtected, startupScanLocked, unlockClearedOnQuit
-    case relockOnSwitch, emergencyRecoveryUsed
+    case relockOnSwitch, relockOnSleep, relockOnScreenLock, relockOnIdle, emergencyRecoveryUsed
     case authSucceeded, authFailed, authCancelled
     case privilegedActionAuthorised, privilegedActionDenied
     case protectionPaused, protectionResumed, appDelisted, settingsChanged
@@ -146,6 +158,8 @@ enum PolicyCommand: Equatable, Sendable {
     case requestAuthentication(requestID: UUID, purpose: AuthPurpose, reason: String)
     case cancelAuthentication(requestID: UUID)
     case performPrivilegedAction(PrivilegedAction)
+    /// Close the unlocked settings session: whoever comes back must prove who they are.
+    case endSettingsSession
     case scheduleTimer(TimerID, at: Date)
     case cancelTimer(TimerID)
     case record(SecurityEventRecord)

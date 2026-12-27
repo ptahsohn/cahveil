@@ -360,6 +360,122 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertEqual(engine.handle(.appActivated(whatsapp), at: t0), [])
     }
 
+    // MARK: - Relock when the Mac is left (F-09.1 to F-09.3)
+
+    private func makeIdleEngine(whatsappIdle: TimeInterval?, notesIdle: TimeInterval?) -> SecurityPolicyEngine {
+        var engine = makeEngine(relockOnSwitch: false)
+        _ = engine.handle(.configurationChanged([
+            AppPolicy(bundleIdentifier: whatsapp.bundleIdentifier, displayName: "WhatsApp", appearance: .minimal, relockOnSwitch: false, idleTimeout: whatsappIdle),
+            AppPolicy(bundleIdentifier: notes.bundleIdentifier, displayName: "Notes", appearance: .maximum, relockOnSwitch: false, idleTimeout: notesIdle),
+        ]), at: t0)
+        return engine
+    }
+
+    // T-ENG-18
+    func testEveryMacLockTriggerLocksAllUnlockedApps() {
+        let expected: [MacLockTrigger: SecurityEventType] = [
+            .sleep: .relockOnSleep, .screenLock: .relockOnScreenLock,
+            .screenSaver: .relockOnScreenLock, .userSwitch: .relockOnScreenLock,
+        ]
+        for trigger in MacLockTrigger.allCases {
+            var engine = makeEngine(relockOnSwitch: false)
+            unlock(&engine, whatsapp, at: t0)
+            unlock(&engine, notes, at: t0)
+            let commands = engine.handle(.macLocked(trigger), at: t0.addingTimeInterval(5))
+            XCTAssertEqual(commands, [
+                .endSettingsSession,
+                .hideApp(notes), .record(.init(expected[trigger]!, notes.bundleIdentifier, ["reason": trigger.rawValue])),
+                .hideApp(whatsapp), .record(.init(expected[trigger]!, whatsapp.bundleIdentifier, ["reason": trigger.rawValue])),
+            ], "\(trigger)")
+            XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
+            XCTAssertEqual(engine.lockState(of: notes.bundleIdentifier), .locked)
+        }
+    }
+
+    // T-ENG-19: a Touch ID that succeeds after the Mac went to sleep unlocks nothing.
+    func testMacLockCancelsPendingUnlockAndLateSuccessIsIgnored() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        let commands = engine.handle(.macLocked(.sleep), at: t0)
+        XCTAssertEqual(commands.first, .record(.init(.lockAbandoned, whatsapp.bundleIdentifier, ["reason": "sleep"])))
+        XCTAssertTrue(commands.contains(.cancelAuthentication(requestID: id(1))))
+        XCTAssertTrue(commands.contains(.dismissCurtain))
+        XCTAssertEqual(engine.handle(.authCompleted(requestID: id(1), outcome: .success), at: t0.addingTimeInterval(1)), [])
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
+    }
+
+    func testMacLockCancelsPrivilegedPromptAndForgetsRecentAuth() {
+        var engine = makeEngine()
+        _ = engine.handle(.privilegedActionRequested(.quit), at: t0)
+        let commands = engine.handle(.macLocked(.screenLock), at: t0)
+        XCTAssertTrue(commands.contains(.cancelAuthentication(requestID: id(1))))
+        XCTAssertEqual(engine.handle(.authCompleted(requestID: id(1), outcome: .success), at: t0), [])
+
+        // An unlock 5 s ago would normally cover a quit (T-ENG-15); not across a screen lock.
+        unlock(&engine, whatsapp, at: t0.addingTimeInterval(10))
+        _ = engine.handle(.macLocked(.screenLock), at: t0.addingTimeInterval(12))
+        let quit = engine.handle(.privilegedActionRequested(.quit), at: t0.addingTimeInterval(15))
+        XCTAssertEqual(requestIDs(quit).count, 1)
+    }
+
+    func testMacLockWhilePausedKeepsThePause() {
+        var engine = makeEngine()
+        _ = engine.handle(.privilegedActionRequested(.pause(.minutes(15))), at: t0)
+        _ = engine.handle(.authCompleted(requestID: id(1), outcome: .success), at: t0)
+        XCTAssertEqual(engine.handle(.macLocked(.sleep), at: t0.addingTimeInterval(5)), [.endSettingsSession])
+        XCTAssertEqual(engine.state.mode, .paused(until: t0.addingTimeInterval(900)))
+    }
+
+    /// Hiding the front app makes macOS activate the next one. If that app was locked in
+    /// the same step, nobody is there to answer a Touch ID prompt for it.
+    func testActivationCausedByUnattendedLockShowsNoCard() {
+        var engine = makeEngine(relockOnSwitch: false)
+        unlock(&engine, whatsapp, at: t0)
+        unlock(&engine, notes, at: t0)
+        let lockedAt = t0.addingTimeInterval(60)
+        _ = engine.handle(.macLocked(.sleep), at: lockedAt)
+        XCTAssertEqual(engine.handle(.appActivated(notes), at: lockedAt.addingTimeInterval(0.1)), [
+            .hideApp(notes), .record(.init(.lockReasserted, notes.bundleIdentifier, ["reason": "unattended"])),
+        ])
+        XCTAssertNil(engine.state.curtainApp)
+        // From 0.5 s (the runtime's "still visible" check, or the user coming back) the card shows.
+        XCTAssertEqual(requestIDs(engine.handle(.appActivated(notes), at: lockedAt.addingTimeInterval(0.5))).count, 1)
+        XCTAssertEqual(engine.state.curtainApp, notes.bundleIdentifier)
+    }
+
+    // T-ENG-20
+    func testIdleTimeoutIsPerApp() {
+        var engine = makeIdleEngine(whatsappIdle: 60, notesIdle: 300)
+        unlock(&engine, whatsapp, at: t0)
+        unlock(&engine, notes, at: t0)
+        XCTAssertEqual(engine.handle(.idleReached(seconds: 59), at: t0.addingTimeInterval(59)), [])
+        XCTAssertEqual(engine.handle(.idleReached(seconds: 60), at: t0.addingTimeInterval(60)), [
+            .endSettingsSession,
+            .hideApp(whatsapp), .record(.init(.relockOnIdle, whatsapp.bundleIdentifier, ["reason": "idle"])),
+        ])
+        XCTAssertEqual(engine.lockState(of: notes.bundleIdentifier), .unlocked(at: t0))
+        _ = engine.handle(.idleReached(seconds: 300), at: t0.addingTimeInterval(300))
+        XCTAssertEqual(engine.lockState(of: notes.bundleIdentifier), .locked)
+    }
+
+    func testIdleNeverMeansNever() {
+        var engine = makeIdleEngine(whatsappIdle: nil, notesIdle: nil)
+        unlock(&engine, whatsapp, at: t0)
+        XCTAssertEqual(engine.handle(.idleReached(seconds: 86_400), at: t0.addingTimeInterval(86_400)), [])
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .unlocked(at: t0))
+    }
+
+    /// Unlocking by Touch ID alone does not reset the system's idle time. The app must
+    /// not lock again at the next 5-second poll.
+    func testUnlockCountsAsActivityForIdle() {
+        var engine = makeIdleEngine(whatsappIdle: 60, notesIdle: 60)
+        unlock(&engine, whatsapp, at: t0)
+        _ = engine.handle(.idleReached(seconds: 600), at: t0.addingTimeInterval(5))
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .unlocked(at: t0))
+        _ = engine.handle(.idleReached(seconds: 655), at: t0.addingTimeInterval(60))
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), .locked)
+    }
+
     // MARK: - Lock-card records (every lock-state change is logged)
 
     func testCurtainMovingToAnotherAppRecordsWhyTheFirstLockEnded() {
@@ -469,6 +585,10 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertTrue(invariantViolations(before: before, after: before, event: .appActivated(whatsapp), commands: [])
             .contains { $0.hasPrefix("I-1") })
 
+        // An app still unlocked after the Mac locked: I-5.
+        XCTAssertTrue(invariantViolations(before: after, after: after, event: .macLocked(.sleep), commands: [])
+            .contains { $0.hasPrefix("I-5") })
+
         // An unprotected app's activation that changes anything: I-6.
         var moved = before
         moved.curtainApp = nil
@@ -550,7 +670,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
         let outcomes: [AuthOutcome] = [.success, .failed, .cancelled]
         let actions: [PrivilegedAction] = [.quit, .pause(.minutes(15)), .pause(.untilNextLogin), .resume, .editSettings,
                                            .delist(bundleIdentifier: notes.bundleIdentifier)]
-        switch Int.random(in: 0..<16, using: &rng) {
+        switch Int.random(in: 0..<18, using: &rng) {
         case 0: return .appLaunched(app)
         case 1, 2: return .appActivated(app)
         case 3: return .appDeactivated(app)
@@ -565,11 +685,13 @@ final class SecurityPolicyEngineTests: XCTestCase {
         case 12: return .shieldFailed(bundleIdentifier: app.bundleIdentifier)
         case 13:
             let all = [
-                AppPolicy(bundleIdentifier: whatsapp.bundleIdentifier, displayName: "WhatsApp", appearance: .minimal, relockOnSwitch: Bool.random(using: &rng)),
-                AppPolicy(bundleIdentifier: notes.bundleIdentifier, displayName: "Notes", appearance: .maximum, relockOnSwitch: Bool.random(using: &rng)),
+                AppPolicy(bundleIdentifier: whatsapp.bundleIdentifier, displayName: "WhatsApp", appearance: .minimal, relockOnSwitch: Bool.random(using: &rng), idleTimeout: 60),
+                AppPolicy(bundleIdentifier: notes.bundleIdentifier, displayName: "Notes", appearance: .maximum, relockOnSwitch: Bool.random(using: &rng), idleTimeout: 300),
                 AppPolicy(bundleIdentifier: "com.apple.Terminal", displayName: "Terminal", appearance: .maximum, relockOnSwitch: true),
             ]
             return .configurationChanged(all.filter { _ in Int.random(in: 0..<4, using: &rng) > 0 })
+        case 14: return .macLocked(MacLockTrigger.allCases.randomElement(using: &rng)!)
+        case 15: return .idleReached(seconds: Double(Int.random(in: 0...400, using: &rng)))
         default: return .appWindowsClosed(bundleIdentifier: app.bundleIdentifier)
         }
     }
@@ -579,8 +701,8 @@ final class SecurityPolicyEngineTests: XCTestCase {
         return false
     }
 
-    /// Checks SECURITY-STATES §1 invariants that apply to 0.1 (I-1 to I-4, I-6) plus the
-    /// TEST-PLAN §4.1 extras. I-5 needs sleep / screen lock / Quick Lock events (0.2, 0.3).
+    /// Checks SECURITY-STATES §1 invariants I-1 to I-6 plus the TEST-PLAN §4.1
+    /// extras. Quick Lock joins I-5 when it exists (0.3).
     /// Returns one line per violation, each prefixed with its rule.
     private func invariantViolations(before: PolicyState, after: PolicyState, event: PolicyEvent,
                                      commands: [PolicyCommand]) -> [String] {
@@ -647,6 +769,12 @@ final class SecurityPolicyEngineTests: XCTestCase {
         if before.mode != after.mode,
            !commands.contains(where: { if case .record(let r) = $0 { return r.type == .protectionPaused || r.type == .protectionResumed }; return false }) {
             problems.append("REC mode change unrecorded on \(event)")
+        }
+
+        // I-5: once the Mac locks, no app stays unlocked and no prompt stays pending.
+        if case .macLocked = event {
+            if !paused { for (id, app) in after.apps where app.lock != .locked { problems.append("I-5 \(id) \(app.lock) after \(event)") } }
+            if after.curtainApp != nil || !after.pendingPrivileged.isEmpty { problems.append("I-5 prompt pending after \(event)") }
         }
 
         // I-6: activating an app CahVeil does not protect (including the Touch ID host) changes nothing.

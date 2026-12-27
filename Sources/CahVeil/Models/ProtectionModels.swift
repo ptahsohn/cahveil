@@ -36,6 +36,28 @@ struct ProtectedApplication: Identifiable, Codable, Equatable {
     }
 }
 
+/// How long the Mac may sit untouched before unlocked apps lock again (F-09.3).
+/// One setting for every app until profiles and per-app overrides arrive (F-07).
+enum IdleTimeout: Int, CaseIterable, Identifiable {
+    case oneMinute = 1, twoMinutes = 2, fiveMinutes = 5, tenMinutes = 10
+    case fifteenMinutes = 15, thirtyMinutes = 30
+    case never = 0
+
+    /// The Home preset's value (FEATURE-SPECS F-07).
+    static let standard = IdleTimeout.fiveMinutes
+
+    var id: Int { rawValue }
+    /// nil = never.
+    var seconds: TimeInterval? { self == .never ? nil : TimeInterval(rawValue * 60) }
+    var title: String {
+        switch self {
+        case .never: "Never"
+        case .oneMinute: "1 minute"
+        default: "\(rawValue) minutes"
+        }
+    }
+}
+
 enum PrivacyMode: String, Codable, CaseIterable, Identifiable {
     /// The protected app stays hidden; only the CahVeil unlock card is shown.
     case minimal
