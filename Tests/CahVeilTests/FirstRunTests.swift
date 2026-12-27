@@ -33,6 +33,66 @@ final class FirstRunTests: XCTestCase {
         }
     }
 
+    // MARK: Installing from a downloaded (quarantined) disk image
+
+    private func makeApp(_ name: String, in folder: URL, contents: String) throws -> URL {
+        let app = folder.appendingPathComponent(name, isDirectory: true)
+        let binary = app.appendingPathComponent("Contents/MacOS/CahVeil")
+        try FileManager.default.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(contents.utf8).write(to: binary)
+        let flag = "0083;00000000;Safari;"
+        for item in [app, binary] {
+            XCTAssertEqual(setxattr(item.path, "com.apple.quarantine", flag, flag.utf8.count, 0, 0), 0)
+        }
+        return app
+    }
+
+    private func isQuarantined(_ item: URL) -> Bool { getxattr(item.path, "com.apple.quarantine", nil, 0, 0, 0) >= 0 }
+    private func contents(_ app: URL) -> String? { try? String(contentsOf: app.appendingPathComponent("Contents/MacOS/CahVeil"), encoding: .utf8) }
+
+    private func temporaryFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cahveil-install-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    func testInstalledCopyHasNoQuarantineFlag() throws {
+        let root = try temporaryFolder()
+        let source = try makeApp("CahVeil.app", in: root.appendingPathComponent("dmg"), contents: "new")
+        let installed = root.appendingPathComponent("Applications/CahVeil.app")
+        try SelfInstaller.install(source, to: installed) { _ in XCTFail("nothing to replace"); return nil }
+        XCTAssertEqual(contents(installed), "new")
+        XCTAssertTrue(isQuarantined(source))
+        for item in ["", "Contents", "Contents/MacOS", "Contents/MacOS/CahVeil"] {
+            XCTAssertFalse(isQuarantined(installed.appendingPathComponent(item)), item)
+        }
+    }
+
+    /// The bug in 0.1.1: a translocated app is a view of the installed copy, so moving that
+    /// copy to the Bin first left nothing to copy from.
+    func testNewCopyIsCompleteBeforeTheOldOneMoves() throws {
+        let root = try temporaryFolder()
+        let installed = try makeApp("CahVeil.app", in: root.appendingPathComponent("Applications"), contents: "same app")
+        let bin = root.appendingPathComponent("old.app")
+        try SelfInstaller.install(installed, to: installed) { try FileManager.default.moveItem(at: $0, to: bin); return bin }
+        XCTAssertEqual(contents(installed), "same app")
+        XCTAssertFalse(isQuarantined(installed))
+        XCTAssertEqual(contents(bin), "same app")
+    }
+
+    func testFailedInstallKeepsTheOldCopy() throws {
+        let root = try temporaryFolder()
+        let installed = try makeApp("CahVeil.app", in: root.appendingPathComponent("Applications"), contents: "old")
+        let missing = root.appendingPathComponent("gone/CahVeil.app")
+        XCTAssertThrowsError(try SelfInstaller.install(missing, to: installed) { _ in XCTFail("moved too early"); return nil })
+        XCTAssertEqual(contents(installed), "old")
+
+        let source = try makeApp("CahVeil.app", in: root.appendingPathComponent("dmg"), contents: "new")
+        XCTAssertThrowsError(try SelfInstaller.install(source, to: installed) { _ in throw CocoaError(.fileWriteNoPermission) })
+        XCTAssertEqual(contents(installed), "old")
+    }
+
     func testWelcomeShowsOnceAndNotToExistingUsers() {
         XCTAssertTrue(WelcomeWindowController.shouldShow(alreadyShown: false, protectedAppCount: 0))
         XCTAssertFalse(WelcomeWindowController.shouldShow(alreadyShown: true, protectedAppCount: 0))
