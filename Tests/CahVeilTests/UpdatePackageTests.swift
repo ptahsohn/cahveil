@@ -52,6 +52,26 @@ final class UpdatePackageTests: XCTestCase {
         XCTAssertTrue(script.hasSuffix("; /usr/bin/open '/Applications/It'\\''s $(x).app'"))
     }
 
+    /// The swap must not hand the old copy's quarantine flag to the new one.
+    func testReplacingAQuarantinedCopyLeavesACleanOne() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("cahveil-update-\(UUID().uuidString)", isDirectory: true)
+        defer { try? files.removeItem(at: folder) }
+        let app = folder.appendingPathComponent("CahVeil.app", isDirectory: true)
+        let staged = folder.appendingPathComponent("staged/CahVeil.app", isDirectory: true)
+        for (place, text) in [(app, "old"), (staged, "new")] {
+            try files.createDirectory(at: place, withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: place.appendingPathComponent("version"))
+        }
+        let flag = "0083;00000000;Browser;"
+        XCTAssertEqual(setxattr(app.path, "com.apple.quarantine", flag, flag.utf8.count, 0, 0), 0)
+
+        try UpdatePackage.replace(app, with: staged)
+        XCTAssertEqual(try String(contentsOf: app.appendingPathComponent("version"), encoding: .utf8), "new")
+        XCTAssertLessThan(getxattr(app.path, "com.apple.quarantine", nil, 0, 0, 0), 0, "still quarantined")
+        XCTAssertFalse(files.fileExists(atPath: staged.path))
+    }
+
     func testACopyMovedByMacOSIsNotReplaced() {
         XCTAssertFalse(UpdatePackage.canReplace(URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/CahVeil.app")))
         XCTAssertFalse(UpdatePackage.canReplace(URL(fileURLWithPath: "/nonexistent/CahVeil.app")))

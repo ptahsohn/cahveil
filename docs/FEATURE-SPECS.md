@@ -301,6 +301,7 @@ macOS gives third-party apps no public API to rewrite or suppress other apps' no
   - With Automatic updates on, a found release downloads quietly and the row says Restart. With them off, it downloads only after Check Now and Download.
   - The signature is Ed25519 over the whole DMG, in `CahVeil-<version>.dmg.sig` next to it. It is checked after the download and again on Restart.
   - The app inside MUST have CahVeil's bundle identifier and exactly the version offered, so an old signed DMG cannot be passed off as a new one, and MUST be able to open on this macOS.
+  - The installed copy MUST NOT carry the quarantine flag. A copy that macOS runs from a temporary place (App Translocation) cannot replace itself and offers the browser download instead (F-19.4).
   - The selected apps are hidden before the swap, as on Quit. If any step before the swap fails, the running CahVeil keeps running.
 - F-19.8 Restart MUST need Touch ID or the password every time. An authentication from the last 30 seconds (F-04.2) does not count. Otherwise "update" would be a way to switch protection off.
 

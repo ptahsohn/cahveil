@@ -119,6 +119,9 @@ enum UpdatePackage {
             staged = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
                 .appendingPathComponent(app.lastPathComponent, isDirectory: true)
             try files.copyItem(at: source, to: staged)
+            // Its signature is proven. With the flag, macOS would run it from a temporary
+            // read-only place, where it could not update itself again.
+            try SelfInstaller.clearQuarantine(staged)
         } catch {
             throw UpdateFailure.replace
         }
