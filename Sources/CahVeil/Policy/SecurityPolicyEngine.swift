@@ -127,7 +127,7 @@ struct SecurityPolicyEngine {
             if let id = state.curtainApp { out.append(.record(.init(.lockAbandoned, id, ["reason": "dismissed"]))) }
             collapseCurtain(&out)
         case .privilegedActionRequested(let action):
-            if action != .reset, let last = state.lastTrustedAuthAt, now.timeIntervalSince(last) <= Self.privilegedAuthFreshness, now >= last {
+            if !action.needsFreshAuth, let last = state.lastTrustedAuthAt, now.timeIntervalSince(last) <= Self.privilegedAuthFreshness, now >= last {
                 out.append(.record(.init(.privilegedActionAuthorised, nil, ["action": action.logName, "freshAuth": "reused"])))
                 perform(action, now, &out)
             } else {
@@ -347,6 +347,8 @@ struct SecurityPolicyEngine {
             resume(&out)
         case .delist(let id):
             out.append(.record(.init(.appDelisted, id)))
+        case .disableLaunchAtLogin:
+            out.append(.record(.init(.loginItemDisabled, nil, ["reason": "settings"])))
         case .editSettings, .quit:
             break
         case .reset:
@@ -413,12 +415,16 @@ struct SecurityPolicyEngine {
 }
 
 extension PrivilegedAction {
+    /// Never satisfied by an authentication from the last 30 seconds: ask every time.
+    var needsFreshAuth: Bool { [.reset, .disableLaunchAtLogin].contains(self) }
+
     var logName: String {
         switch self {
         case .quit: "quit"
         case .pause: "pause"
         case .resume: "resume"
         case .delist: "delist"
+        case .disableLaunchAtLogin: "disableLaunchAtLogin"
         case .editSettings: "editSettings"
         case .reset: "reset"
         }
@@ -430,6 +436,7 @@ extension PrivilegedAction {
         case .pause: "pause CahVeil protection"
         case .resume: "resume CahVeil protection"
         case .delist: "remove an app from CahVeil protection"
+        case .disableLaunchAtLogin: "stop opening CahVeil at login"
         case .editSettings: "change CahVeil security settings"
         case .reset: "erase all CahVeil settings and start over"
         }

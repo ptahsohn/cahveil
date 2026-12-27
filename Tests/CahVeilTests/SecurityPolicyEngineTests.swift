@@ -360,6 +360,26 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertEqual(engine.handle(.appActivated(whatsapp), at: t0), [])
     }
 
+    // F-10.2: without authentication, "do not open at login" would switch protection off at the next restart.
+    func testTurningOffLaunchAtLoginNeedsAuthentication() {
+        var engine = makeEngine()
+        let asked = engine.handle(.privilegedActionRequested(.disableLaunchAtLogin), at: t0)
+        XCTAssertEqual(requestIDs(asked), [id(1)])
+        XCTAssertFalse(asked.contains(.performPrivilegedAction(.disableLaunchAtLogin)))
+        let cancelled = engine.handle(.authCompleted(requestID: id(1), outcome: .cancelled), at: t0)
+        XCTAssertFalse(cancelled.contains(.performPrivilegedAction(.disableLaunchAtLogin)))
+
+        _ = engine.handle(.privilegedActionRequested(.disableLaunchAtLogin), at: t0)
+        let done = engine.handle(.authCompleted(requestID: id(2), outcome: .success), at: t0)
+        XCTAssertTrue(done.contains(.performPrivilegedAction(.disableLaunchAtLogin)))
+        XCTAssertTrue(done.contains(.record(.init(.loginItemDisabled, nil, ["reason": "settings"]))))
+
+        // The approval above is 5 s old; it must not cover a second one.
+        let again = engine.handle(.privilegedActionRequested(.disableLaunchAtLogin), at: t0.addingTimeInterval(5))
+        XCTAssertEqual(requestIDs(again), [id(3)])
+        XCTAssertFalse(again.contains(.performPrivilegedAction(.disableLaunchAtLogin)))
+    }
+
     // MARK: - Relock when the Mac is left (F-09.1 to F-09.3)
 
     private func makeIdleEngine(whatsappIdle: TimeInterval?, notesIdle: TimeInterval?) -> SecurityPolicyEngine {
@@ -669,7 +689,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
         let request = requests.randomElement(using: &rng) ?? UUID()
         let outcomes: [AuthOutcome] = [.success, .failed, .cancelled]
         let actions: [PrivilegedAction] = [.quit, .pause(.minutes(15)), .pause(.untilNextLogin), .resume, .editSettings,
-                                           .delist(bundleIdentifier: notes.bundleIdentifier)]
+                                           .delist(bundleIdentifier: notes.bundleIdentifier), .disableLaunchAtLogin]
         switch Int.random(in: 0..<18, using: &rng) {
         case 0: return .appLaunched(app)
         case 1, 2: return .appActivated(app)
