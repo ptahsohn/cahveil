@@ -65,7 +65,7 @@ enum SelfInstaller {
             try FileManager.default.copyItem(at: Bundle.main.bundleURL, to: destination)
         } catch {
             alert("CahVeil could not be installed",
-                  "\(error.localizedDescription)\n\nYou can still drag CahVeil onto the Applications folder in the disk image window.")
+                  "\(error.localizedDescription)\n\nYou can still drag CahVeil from this window into your Applications folder in Finder.")
             return true
         }
         let config = NSWorkspace.OpenConfiguration()

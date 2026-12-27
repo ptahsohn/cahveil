@@ -2,9 +2,9 @@
 
 A macOS menu-bar app that locks the apps you choose. A locked app stays hidden, and only the CahVeil card shows, until you unlock it with Touch ID or your Mac password. Inspired by [MakLock](https://github.com/dutkiewiczmaciej/MakLock).
 
-## Install (0.1.0)
+## Install (0.1.1)
 
-1. Download `CahVeil-0.1.0.dmg` from [Releases](https://github.com/ptahsohn/cahveil/releases), open it, and double-click CahVeil. It offers to install itself into Applications (into `~/Applications` for a standard user, which needs no admin password) and opens the installed copy. Dragging it onto the Applications folder still works.
+1. Download `CahVeil-0.1.1.dmg` from [Releases](https://github.com/ptahsohn/cahveil/releases), open it, and double-click CahVeil. It offers to install itself into Applications (into `~/Applications` for a standard user, which needs no admin password) and opens the installed copy. You can also drag it from the DMG window into Applications in Finder.
 2. The build is ad-hoc signed and **not notarized**, so macOS blocks the first launch. Open it once with right-click > Open, or allow it under System Settings > Privacy & Security.
 3. For full-screen protection, give CahVeil the control permission: on macOS 27.3 and later, Privacy & Security > **System & App Protection Override** > add CahVeil > **Choose Apps** > add each app you protect, set to **Always**. Avoid the full override. On earlier macOS, turn CahVeil on under Accessibility.
 4. A welcome window explains the rest. CahVeil has no Dock icon: it lives in the menu bar as a shield. Click it, choose Add, and pick an open app to protect. Opening CahVeil again while it runs opens Settings.
@@ -37,7 +37,7 @@ Each new unsigned build counts as a new app to macOS: after updating, remove Cah
 
 ## Current implementation status
 
-Version 0.1.0, milestone 0.1 ("stabilise") in progress. Implemented so far:
+Version 0.1.1, milestone 0.1 ("stabilise") in progress. Implemented so far:
 
 - **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. 41 engine tests, including a randomized invariant run over 10 000 event sequences (SECURITY-STATES I-1 to I-4 and I-6, plus "every lock change is recorded") and a byte-for-byte replay of a recorded session.
 - **Hidden-app lock:** a locked app is kept hidden and only the CahVeil unlock card shows. Typing, Cmd+N and the app's menus cannot reach a hidden app.

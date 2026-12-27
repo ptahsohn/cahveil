@@ -43,17 +43,18 @@ Quit any running CahVeil instance. In Terminal, from the same project folder, ru
 Or specify a version:
 
 ```bash
-./scripts/build-dmg.sh 0.1.0
+./scripts/build-dmg.sh 0.1.1
 ```
 
-The script regenerates the Xcode project, builds a Release `.app`, places it in a staging folder beside an `/Applications` shortcut, then uses Apple's `hdiutil` to create `dist/CahVeil-0.1.0.dmg` (ad-hoc signed). The script uses /Applications/Xcode.app automatically if xcode-select points at the Command Line Tools.
+The script regenerates the Xcode project, builds a Release `.app`, and lays out the styled DMG window (light background with a glow, one centred icon, "Double-click CahVeil to open") with [dmgbuild](https://github.com/dmgbuild/dmgbuild), creating `dist/CahVeil-0.1.1.dmg` (ad-hoc signed). dmgbuild is pinned in `scripts/dmg-requirements.txt` and installed on first use into a project-local virtual environment, `.venv-dmg/` (git-ignored); it needs Python 3 and a network connection the first time. The window art comes from `scripts/make-dmg-background.swift` → `Resources/dmg/background.png` and `background@2x.png`; the layout is `scripts/dmg-settings.py`. The script uses /Applications/Xcode.app automatically if xcode-select points at the Command Line Tools.
 
 ## 4. Install and launch
 
 1. Double-click the generated DMG.
-2. Drag `CahVeil.app` onto the Applications shortcut.
+2. Double-click CahVeil in its window and choose **Install**. It copies itself to Applications (or `~/Applications` on a standard account) and opens from there.
 3. Eject the mounted DMG.
-4. Open Applications and launch CahVeil.
+
+For testers, send `docs/TESTER-GUIDE.md` with the DMG: install, the Open Anyway step, what to try, and how to remove CahVeil.
 
 The app is ad-hoc signed, not Developer ID signed or notarized. A DMG you build yourself on this Mac carries no quarantine flag, so it normally opens without a warning. If the DMG is copied to another Mac (download, AirDrop, chat), Gatekeeper blocks the first launch: open the app once, dismiss the warning, then go to **System Settings → Privacy & Security**, scroll to Security and click **Open Anyway** for CahVeil (macOS 15 and later no longer accept Control-click → Open). Do not disable Gatekeeper globally. Accessibility and other privacy permissions are tied to the signature, so after each ad-hoc rebuild you may need to remove and re-add CahVeil in Privacy & Security → Accessibility.
 
