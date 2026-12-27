@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.terminate(nil)
         }
         runtime.start()
+        LoginItem.shared.start() // after the startup scan: locking comes first
         startUpdates() // before the welcome window records that it was shown
         showWelcomeIfFirstLaunch()
         #if DEBUG

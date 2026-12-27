@@ -347,6 +347,8 @@ struct SecurityPolicyEngine {
             resume(&out)
         case .delist(let id):
             out.append(.record(.init(.appDelisted, id)))
+        case .disableLaunchAtLogin:
+            out.append(.record(.init(.loginItemDisabled, nil, ["reason": "settings"])))
         case .editSettings, .quit:
             break
         case .reset:
@@ -419,6 +421,7 @@ extension PrivilegedAction {
         case .pause: "pause"
         case .resume: "resume"
         case .delist: "delist"
+        case .disableLaunchAtLogin: "disableLaunchAtLogin"
         case .editSettings: "editSettings"
         case .reset: "reset"
         }
@@ -430,6 +433,7 @@ extension PrivilegedAction {
         case .pause: "pause CahVeil protection"
         case .resume: "resume CahVeil protection"
         case .delist: "remove an app from CahVeil protection"
+        case .disableLaunchAtLogin: "stop opening CahVeil at login"
         case .editSettings: "change CahVeil security settings"
         case .reset: "erase all CahVeil settings and start over"
         }

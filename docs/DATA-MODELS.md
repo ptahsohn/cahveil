@@ -224,6 +224,7 @@ enum SecurityEventType: String, Codable {
     case profileChanged, overrideChanged, exceptionGranted, exceptionExpired, exceptionRevoked
     case scheduleEntered, scheduleExited, networkConditionChanged
     // health and recovery
+    case loginItemEnabled, loginItemDisabled
     case appStarted, appQuitAuthorised, uncleanShutdownDetected, agentRegistered, agentDisabled
     case safeModeEntered, degradedEntered, degradedCleared, configIntegrityFailed, uninstalled
     // evidence

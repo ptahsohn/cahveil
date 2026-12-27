@@ -18,12 +18,18 @@ enum SelfInstaller {
                      homeDirectory: URL) -> Plan {
         let systemApps = URL(fileURLWithPath: "/Applications", isDirectory: true)
         let userApps = homeDirectory.appendingPathComponent("Applications", isDirectory: true)
-        let inApplications = [systemApps, userApps].contains { bundlePath.hasPrefix($0.path + "/") }
+        let inApplications = isInApplications(bundlePath: bundlePath, homeDirectory: homeDirectory)
         let translocated = bundlePath.contains("/AppTranslocation/")
         guard !inApplications, volumeIsReadOnly || translocated else { return .none }
         // A standard user cannot write to /Applications without an admin password:
         // install for this user only, which needs no password.
         return .install(destinationFolder: systemApplicationsWritable ? systemApps : userApps)
+    }
+
+    /// Installed for everyone (/Applications) or for this user (~/Applications).
+    static func isInApplications(bundlePath: String, homeDirectory: URL) -> Bool {
+        ["/Applications", homeDirectory.appendingPathComponent("Applications").path]
+            .contains { bundlePath.hasPrefix($0 + "/") }
     }
 
     static func currentPlan() -> Plan {

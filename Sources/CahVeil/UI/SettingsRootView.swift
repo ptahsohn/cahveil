@@ -38,12 +38,13 @@ struct SettingsRootView: View {
                 .frame(width: 180)
             }
             Divider()
+            LoginItemRow()
             UpdateSettingsView()
             Divider()
             footer
         }
         .padding(22)
-        .frame(minWidth: 620, idealWidth: 620, minHeight: 720, idealHeight: 760)
+        .frame(minWidth: 620, idealWidth: 620, minHeight: 770, idealHeight: 810)
         .onAppear(perform: refreshApps)
     }
 
@@ -192,7 +193,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             created.titlebarAppearsTransparent = true
             created.isMovableByWindowBackground = true
             created.styleMask.insert(.resizable)
-            created.setContentSize(NSSize(width: 620, height: 760))
+            created.setContentSize(NSSize(width: 620, height: 810))
             created.center()
             created.isReleasedWhenClosed = false
             created.delegate = self
