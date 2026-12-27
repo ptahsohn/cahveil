@@ -273,6 +273,21 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertTrue(commands.contains { if case .requestAuthentication(_, .privileged(.reset), _) = $0 { return true }; return false })
     }
 
+    // F-19.8: after a cancelled Restart, pressing it again must ask again, even straight
+    // after an unlock.
+    func testRestartToUpdateAsksEveryTime() {
+        var engine = makeEngine()
+        unlock(&engine, whatsapp, at: t0)
+        for second in [5.0, 8.0] {
+            let now = t0.addingTimeInterval(second)
+            let asked = engine.handle(.privilegedActionRequested(.installUpdate), at: now)
+            XCTAssertFalse(asked.contains(.performPrivilegedAction(.installUpdate)))
+            XCTAssertEqual(requestIDs(asked).count, 1)
+            let cancelled = engine.handle(.authCompleted(requestID: requestIDs(asked)[0], outcome: .cancelled), at: now)
+            XCTAssertFalse(cancelled.contains(.performPrivilegedAction(.installUpdate)))
+        }
+    }
+
     // T-ENG-15
     func testRecentTrustedAuthIsReusedWithinThirtySeconds() {
         var engine = makeEngine()

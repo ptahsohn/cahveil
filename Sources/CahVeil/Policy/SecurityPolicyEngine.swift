@@ -127,7 +127,7 @@ struct SecurityPolicyEngine {
             if let id = state.curtainApp { out.append(.record(.init(.lockAbandoned, id, ["reason": "dismissed"]))) }
             collapseCurtain(&out)
         case .privilegedActionRequested(let action):
-            if action != .reset, let last = state.lastTrustedAuthAt, now.timeIntervalSince(last) <= Self.privilegedAuthFreshness, now >= last {
+            if !action.needsFreshAuth, let last = state.lastTrustedAuthAt, now.timeIntervalSince(last) <= Self.privilegedAuthFreshness, now >= last {
                 out.append(.record(.init(.privilegedActionAuthorised, nil, ["action": action.logName, "freshAuth": "reused"])))
                 perform(action, now, &out)
             } else {
@@ -413,6 +413,9 @@ struct SecurityPolicyEngine {
 }
 
 extension PrivilegedAction {
+    /// Never satisfied by an authentication from the last 30 seconds: ask every time.
+    var needsFreshAuth: Bool { self == .reset || self == .installUpdate }
+
     var logName: String {
         switch self {
         case .quit: "quit"

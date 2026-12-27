@@ -302,6 +302,6 @@ macOS gives third-party apps no public API to rewrite or suppress other apps' no
   - The signature is Ed25519 over the whole DMG, in `CahVeil-<version>.dmg.sig` next to it. It is checked after the download and again on Restart.
   - The app inside MUST have CahVeil's bundle identifier and exactly the version offered, so an old signed DMG cannot be passed off as a new one, and MUST be able to open on this macOS.
   - The selected apps are hidden before the swap, as on Quit. If any step before the swap fails, the running CahVeil keeps running.
-- F-19.8 Restart MUST need Touch ID or the password, like Quit. Otherwise "update" would be a way to switch protection off.
+- F-19.8 Restart MUST need Touch ID or the password every time. Unlike Quit, an authentication from the last 30 seconds (F-04.2) does not count. Otherwise "update" would be a way to switch protection off.
 
 **Privacy:** the check is one unauthenticated request to `api.github.com` with no identifier, cookie or version in it. The download comes from `github.com` in the same way. GitHub sees the Mac's IP address.
