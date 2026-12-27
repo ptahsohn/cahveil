@@ -18,6 +18,7 @@ xcuserdata/
 
 # Never commit signing material
 *.p12
+update-signing.key
 *.cer
 *.mobileprovision
 *.provisionprofile

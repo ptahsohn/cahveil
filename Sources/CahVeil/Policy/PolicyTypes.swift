@@ -73,6 +73,9 @@ enum PrivilegedAction: Equatable, Sendable, Hashable {
     /// Stop opening CahVeil at login (F-10.2). Always needs a fresh Touch ID or password.
     case disableLaunchAtLogin
     case editSettings
+    /// Replace CahVeil with the downloaded update and open it again (F-19.8).
+    /// Always needs a fresh Touch ID or password, never a recent one.
+    case installUpdate
     /// Erase every CahVeil setting, the event history and its permissions, then start
     /// afresh. Always needs a fresh Touch ID or password, never a recent one.
     case reset

@@ -61,7 +61,7 @@ Table-driven: `(initial state, effective policy, event, time) → (expected stat
 | T-ENG-12 | Card timeout behaves like emergency recovery | F-05.3 |
 | T-ENG-13 | Non-lockable bundle in config → ignored | F-05.2 |
 | T-ENG-14 | Privileged quit without fresh auth → requestAuth(privileged) | F-04.2 |
-| T-ENG-15 | Privileged quit with auth 20 s old → performs | F-04.2 |
+| T-ENG-15 | Opening Settings with auth 20 s old → performs; quit and restart to update → ask again | F-04.2 |
 | T-ENG-16 | Privileged action via face → denied | F-15.4 |
 | T-ENG-17 | Pause expires → active, locks running apps | F-04.4 |
 | T-ENG-18 | Sleep locks all unlocked/grace/exempt apps and clears exceptions | F-09.1 |
@@ -161,6 +161,8 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-26 | Settings › Reset CahVeil… | Always asks for Touch ID or password, even right after an unlock; then CahVeil restarts with no protected apps, no history, permissions reset, and the welcome window |
 | B-29 | Updates: run a build older than the latest release; then switch Automatic updates off and relaunch | On: a dot on the shield and a row in the panel within about 15 s; Download opens the DMG in the browser. Off: the dot and row go at once and do not come back, and Check Now still finds the release |
 | B-30 | Install a newer version over an older one with a protected app in front | The lock card comes first. What's New shows only after it is gone, once, with both versions, and lists the keyboard guard if macOS dropped the permission. It does not show again on relaunch |
+| B-31 | Updates in the app: with a signed newer release, wait for "ready", press Restart, cancel Touch ID, press Restart again and authenticate, with a protected app open | Cancel changes nothing. After Touch ID the protected app hides, CahVeil closes and reopens as the new version within a few seconds, and the app is locked |
+| B-32 | Updates in the app: publish a test release whose DMG was changed after signing | "The update was not installed" in the panel, no DMG left in `~/Library/Caches/com.cahveil.app/Updates`, the old version still running |
 | B-33 | Open at login: with a protected app open, restart with "Reopen windows" ticked and log in. Then switch CahVeil off in Login Items and reopen it. Then try the Settings switch and cancel Touch ID | CahVeil opens by itself and the app is locked (note how long it was visible first). Settings shows the warning and CahVeil does not add itself back. Cancelling leaves the switch on |
 | B-34 | With unsaved text in an unprotected app and a protected app open, choose Restart, then Cancel in the save dialog. Then restart again with nothing unsaved | After the cancel CahVeil is still running (same process) and the protected app is locked. CahVeil never stops the second restart. The reopen after a restart that stops *after* CahVeil quit needs a menu-bar app that refuses to quit; record it as not tested unless one is available |
 

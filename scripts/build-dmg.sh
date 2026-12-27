@@ -1,6 +1,8 @@
 #!/bin/bash
 # Builds a Release CahVeil.app (ad-hoc signed) and packages it into a
 # styled DMG (double-click CahVeil to install). Local/development distribution only: not notarized.
+# Once the update key exists (scripts/update-key.swift), it also writes the DMG's signature
+# (.dmg.sig). Upload both files to the release, or CahVeil will not install it in the app.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -40,4 +42,10 @@ fi
   -D app="$APP" -D background="$ROOT/Resources/dmg/background.png" \
   "$NAME $VERSION" "$DMG"
 hdiutil verify "$DMG"
+rm -f "$DMG.sig"
+if grep -q 'publicKey = ""' "$ROOT/Sources/CahVeil/Updates/UpdateKey.swift"; then
+  echo "No update key yet, so no signature: users download this release in the browser."
+else
+  swift "$ROOT/scripts/update-key.swift" sign "$DMG"
+fi
 echo "Created $DMG (ad-hoc signed, not notarized; local testing only)."

@@ -10,6 +10,7 @@ struct MenuBarPanelView: View {
     @State private var discovered: [NSRunningApplication] = []
     var onOpenSettings: () -> Void = {}
     var onQuit: () -> Void = {}
+    var onRestartToUpdate: () -> Void = {}
 
     private let accent = Color(red: 0.24, green: 0.78, blue: 0.95)
     private var unlocked: Bool { runtime.settingsUnlockedUntil != nil }
@@ -18,7 +19,7 @@ struct MenuBarPanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             InputGuardStatusRow(compact: true)
-            UpdateRow()
+            UpdateRow(onRestart: onRestartToUpdate)
             Divider()
             HStack {
                 Text("Protected apps").font(.subheadline.weight(.semibold))

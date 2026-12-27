@@ -35,6 +35,8 @@ struct AppRelease: Equatable, Sendable {
     let version: AppVersion
     /// The DMG, or the releases page when the release has none.
     let download: URL
+    /// The DMG's signature. Without it the DMG is not installed in the app (F-19.7).
+    var signature: URL? = nil
 
     private struct Payload: Decodable {
         struct Asset: Decodable { let name: String; let browser_download_url: String }
@@ -49,12 +51,16 @@ struct AppRelease: Equatable, Sendable {
     static func decode(_ data: Data) throws -> AppRelease? {
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         guard !payload.draft, !payload.prerelease, let version = AppVersion(payload.tag_name) else { return nil }
+        func link(_ asset: Payload.Asset?) -> URL? {
+            asset.flatMap { URL(string: $0.browser_download_url) }.flatMap { isOurs($0) ? $0 : nil }
+        }
         let dmg = payload.assets.first { $0.name.lowercased().hasSuffix(".dmg") }
-            .flatMap { URL(string: $0.browser_download_url) }
-        return AppRelease(version: version, download: dmg.flatMap { isOurs($0) ? $0 : nil } ?? page)
+        guard let dmg, let download = link(dmg) else { return AppRelease(version: version, download: page) }
+        return AppRelease(version: version, download: download,
+                          signature: link(payload.assets.first { $0.name == dmg.name + ".sig" }))
     }
 
-    /// The link is opened in the browser, so it must lead to CahVeil's own releases.
+    /// The link is opened or downloaded, so it must lead to CahVeil's own releases.
     static func isOurs(_ url: URL) -> Bool {
         url.scheme == "https" && url.host == "github.com" && url.path.hasPrefix("/ptahsohn/cahveil/releases/")
             && !url.path.contains("..")

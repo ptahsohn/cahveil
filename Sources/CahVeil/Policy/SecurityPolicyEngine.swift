@@ -349,7 +349,7 @@ struct SecurityPolicyEngine {
             out.append(.record(.init(.appDelisted, id)))
         case .disableLaunchAtLogin:
             out.append(.record(.init(.loginItemDisabled, nil, ["reason": "settings"])))
-        case .editSettings, .quit:
+        case .editSettings, .quit, .installUpdate:
             break
         case .reset:
             collapseCurtain(&out)
@@ -416,7 +416,7 @@ struct SecurityPolicyEngine {
 
 extension PrivilegedAction {
     /// Never satisfied by an authentication from the last 30 seconds: ask every time.
-    var needsFreshAuth: Bool { [.reset, .disableLaunchAtLogin].contains(self) }
+    var needsFreshAuth: Bool { [.reset, .installUpdate, .quit, .disableLaunchAtLogin].contains(self) }
 
     var logName: String {
         switch self {
@@ -426,6 +426,7 @@ extension PrivilegedAction {
         case .delist: "delist"
         case .disableLaunchAtLogin: "disableLaunchAtLogin"
         case .editSettings: "editSettings"
+        case .installUpdate: "installUpdate"
         case .reset: "reset"
         }
     }
@@ -438,6 +439,7 @@ extension PrivilegedAction {
         case .delist: "remove an app from CahVeil protection"
         case .disableLaunchAtLogin: "stop opening CahVeil at login"
         case .editSettings: "change CahVeil security settings"
+        case .installUpdate: "restart CahVeil and install the update"
         case .reset: "erase all CahVeil settings and start over"
         }
     }

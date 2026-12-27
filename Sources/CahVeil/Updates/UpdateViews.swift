@@ -4,28 +4,69 @@ import SwiftUI
 /// One row in the menu bar panel while a newer release is waiting. No row otherwise.
 struct UpdateRow: View {
     @ObservedObject private var updates = UpdateChecker.shared
+    let onRestart: () -> Void
     private let accent = Color(red: 0.24, green: 0.78, blue: 0.95)
 
     var body: some View {
         if let release = updates.available {
+            let version = release.version.description
+            switch updates.package {
+            case .none:
+                row("CahVeil \(version) is available", available) {
+                    Button(updates.downloadOpened ? "Download Again" : "Download") { updates.download() }
+                }
+            case .downloading(let done):
+                row("Downloading \(version)", "Protection stays on.", progress: done) {
+                    Button("Cancel") { updates.cancelDownload() }
+                }
+            case .ready:
+                row("\(version) is ready", "Restarting needs Touch ID or your password.") {
+                    Button("Restart", action: onRestart)
+                }
+            case .installing:
+                row("Installing \(version)", "CahVeil will restart in a moment.") {
+                    ProgressView().controlSize(.small)
+                }
+            case .failed(let failure):
+                row("The update was not installed", explain(failure), tint: .red) {
+                    Button(failure == .replace ? "Open GitHub" : "Try Again") { updates.download() }
+                }
+            }
+        }
+    }
+
+    private func row<Action: View>(_ title: String, _ detail: String, progress: Double? = nil, tint: Color? = nil,
+                                   @ViewBuilder action: () -> Action) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("CahVeil \(release.version.description) is available").font(.caption.weight(.semibold))
+                    Text(title).font(.caption.weight(.semibold))
                     Text(detail).font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Button(updates.downloadOpened ? "Download Again" : "Download") { updates.openDownload() }
-                    .controlSize(.small)
+                action().controlSize(.small)
             }
-            .padding(8)
-            .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+            if let progress { ProgressView(value: progress).controlSize(.small) }
         }
+        .padding(8)
+        .background((tint ?? accent).opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private var detail: String {
+    private var have: String { updates.current.map { "You still have \($0.description)." } ?? "" }
+
+    private var available: String {
         if updates.downloadOpened { return "Downloading in your browser. Then quit CahVeil below and open the disk image to install." }
         return updates.current.map { "You have \($0.description)." } ?? ""
+    }
+
+    private func explain(_ failure: UpdateFailure) -> String {
+        switch failure {
+        case .download: "The download did not finish. Check your connection. \(have)"
+        case .signature: "The download did not match CahVeil's signature, so it was deleted. \(have)"
+        case .contents: "The download was not the version offered, or does not run on this Mac, so it was deleted. \(have)"
+        case .replace: "macOS did not let CahVeil replace itself. Install it from GitHub instead. \(have)"
+        }
     }
 }
 
@@ -42,12 +83,19 @@ struct UpdateSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            if updates.available != nil {
-                Button("Download") { updates.openDownload() }
+            if updates.available != nil, canDownload {
+                Button("Download") { updates.download() }
             } else {
                 Button("Check Now") { Task { await updates.check(byUser: true) } }
-                    .disabled(updates.status == .checking)
+                    .disabled(updates.status == .checking || updates.package == .installing)
             }
+        }
+    }
+
+    private var canDownload: Bool {
+        switch updates.package {
+        case .none, .failed: true
+        case .downloading, .ready, .installing: false
         }
     }
 
@@ -59,11 +107,18 @@ struct UpdateSettingsView: View {
         case .idle, .upToDate: break
         }
         if let release = updates.available {
-            return "CahVeil \(release.version.description) is available. You have \(version)."
+            let state: String
+            switch updates.package {
+            case .none, .failed: state = "available"
+            case .downloading: state = "downloading"
+            case .ready: state = "ready: open the shield in the menu bar and press Restart"
+            case .installing: state = "installing"
+            }
+            return "CahVeil \(release.version.description) is \(state). You have \(version)."
         }
         if updates.automatic {
             let last = updates.lastCheck.map { " Last checked \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""
-            return "Looks on GitHub once a day and shows a dot when there is a new version. You have \(version).\(last)"
+            return "Looks on GitHub once a day, downloads quietly and waits for you to restart. You have \(version).\(last)"
         }
         return (updates.status == .upToDate ? "\(version) is the latest version. " : "You stay on \(version). ")
             + "CahVeil contacts GitHub only when you press Check Now."

@@ -81,7 +81,7 @@ macOS cannot always hide an app, for example some full-screen windows. CahVeil's
 
 ## Updates
 
-CahVeil asks GitHub once a day whether there is a newer release. If there is, the shield gets a dot and the panel a Download button, which opens the DMG in your browser; quit CahVeil and open the DMG to install it. The first launch of a new version shows a What's New window once. Turn **Automatic updates** off in Settings to stay on your version: CahVeil then contacts GitHub only when you press Check Now. The check sends no identifier, and it is the only network request CahVeil makes.
+CahVeil asks GitHub once a day whether there is a newer release. If there is, it downloads quietly, checks that the file carries CahVeil's own signature, and puts a dot on the shield. Press **Restart** in the panel to install it, with Touch ID or your password. For a release without a signature the button is **Download** and opens the DMG in your browser; quit CahVeil and open the DMG to install it. The first launch of a new version shows a What's New window once. Turn **Automatic updates** off in Settings to stay on your version: CahVeil then contacts GitHub only when you press Check Now. The check and the download send no identifier, and they are the only network requests CahVeil makes.
 
 ## Privacy modes
 
