@@ -39,4 +39,4 @@ Command-line clean-up, run after quitting CahVeil:
 defaults delete com.cahveil.app; defaults delete com.cahvaultlock.app; rm -rf ~/Library/Application\ Support/CahVeil; tccutil reset All com.cahveil.app
 ```
 
-CahVeil stores nothing in the Keychain and installs no login items or helpers.
+CahVeil stores nothing in the Keychain and installs no helpers. It adds itself to your login items; moving it to the Bin removes that too, or switch it off under System Settings › General › Login Items.

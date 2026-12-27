@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.terminate(nil)
         }
         runtime.start()
+        LoginItem.shared.start() // after the startup scan: locking comes first
         startUpdates() // before the welcome window records that it was shown
         showWelcomeIfFirstLaunch()
         #if DEBUG
@@ -89,6 +90,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Quitting from the Dock or with Cmd+Q goes through the same authenticated path.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if isRunningTests || quitAuthorised { return .terminateNow }
+        // Refusing here would stop the whole log out, restart or shutdown (F-10.9).
+        if let end = SessionEnd(quitEvent: NSAppleEventManager.shared().currentAppleEvent) {
+            SecurityEventLog.record(.init(.quitForSessionEnd, nil, ["reason": end.rawValue]))
+            store.hideSelectedRunningApplications { _ in } // hides at once; nothing waits for the check
+            SessionEnd.scheduleReopen()
+            return .terminateNow
+        }
         confirmQuit()
         return .terminateCancel
     }

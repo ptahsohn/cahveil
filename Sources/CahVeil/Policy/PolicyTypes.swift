@@ -70,6 +70,8 @@ enum PrivilegedAction: Equatable, Sendable, Hashable {
     case pause(PauseDuration)
     case resume
     case delist(bundleIdentifier: String)
+    /// Stop opening CahVeil at login (F-10.2). Always needs a fresh Touch ID or password.
+    case disableLaunchAtLogin
     case editSettings
     /// Replace CahVeil with the downloaded update and open it again (F-19.8).
     /// Always needs a fresh Touch ID or password, never a recent one.
@@ -136,6 +138,7 @@ enum SecurityEventType: String, Sendable {
     case protectionPaused, protectionResumed, appDelisted, settingsChanged
     case degradedEntered, degradedCleared, nonLockableIgnored
     case logErased
+    case loginItemEnabled, loginItemDisabled, quitForSessionEnd
 }
 
 struct SecurityEventRecord: Equatable, Sendable {

@@ -163,6 +163,8 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-30 | Install a newer version over an older one with a protected app in front | The lock card comes first. What's New shows only after it is gone, once, with both versions, and lists the keyboard guard if macOS dropped the permission. It does not show again on relaunch |
 | B-31 | Updates in the app: with a signed newer release, wait for "ready", press Restart, cancel Touch ID, press Restart again and authenticate, with a protected app open | Cancel changes nothing. After Touch ID the protected app hides, CahVeil closes and reopens as the new version within a few seconds, and the app is locked |
 | B-32 | Updates in the app: publish a test release whose DMG was changed after signing | "The update was not installed" in the panel, no DMG left in `~/Library/Caches/com.cahveil.app/Updates`, the old version still running |
+| B-33 | Open at login: with a protected app open, restart with "Reopen windows" ticked and log in. Then switch CahVeil off in Login Items and reopen it. Then try the Settings switch and cancel Touch ID | CahVeil opens by itself and the app is locked (note how long it was visible first). Settings shows the warning and CahVeil does not add itself back. Cancelling leaves the switch on |
+| B-34 | With unsaved text in an unprotected app and a protected app open, choose Restart, then Cancel in the save dialog. Then restart again with nothing unsaved | After the cancel CahVeil is still running (same process) and the protected app is locked. CahVeil never stops the second restart. The reopen after a restart that stops *after* CahVeil quit needs a menu-bar app that refuses to quit; record it as not tested unless one is available |
 
 ### Automated smoke run
 
@@ -189,7 +191,7 @@ A milestone ships (and only then the version number changes) when all of the fol
 | Milestone | Gate |
 |---|---|
 | **0.1** | T-ENG-01…15, T-ENG-17, T-ENG-INV, T-ENG-DET green · B-01…B-15 pass on current macOS, one display and two displays · B-24…B-26 pass (first run, DMG install, reset) · emergency recovery verified · no Release build contains DEBUG skip paths (automated: `scripts/check-release-build.sh` in CI, plus `testReleaseIgnoresLaunchArgumentOverrides`) · REVIEW.md blockers 1, 2, 7, 8 closed |
-| **0.2** | All 0.1 gates · T-ENG-18…24, T-RES, T-MIG, T-CFG, T-EVT-01…04 green · B-19, B-22, B-23, B-27, B-28 pass · launch at login verified after reboot · migration verified on a copy of a real 0.1 config |
+| **0.2** | All 0.1 gates · T-ENG-18…24, T-RES, T-MIG, T-CFG, T-EVT-01…04 green · B-19, B-22, B-23, B-27, B-28, B-33, B-34 pass · launch at login verified after reboot · migration verified on a copy of a real 0.1 config |
 | **0.3** | T-ENG-25, T-SCH green · B-16…B-18, B-20 pass · Quick Lock tested with settings open, paused and degraded · history screen shows no forbidden fields |
 | **0.4** | T-ENG-26…29, T-EVD, T-PWD green · camera denied, missing and busy tested on hardware · retention purge verified across a 7-day clock jump · password reset via Mac password verified |
 | **0.5** | Notification spike report published with verified and unverified cases · F-17 tracked windows on two displays and Spaces · exceptions expire correctly across relaunch (T-ENG-30) · close-on-quit never loses unsaved work in TextEdit, Pages, VS Code |

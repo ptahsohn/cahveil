@@ -405,6 +405,8 @@ final class PolicyRuntime: ObservableObject {
             onQuitAuthorised?()
         case .delist(let id):
             store.remove(bundleIdentifier: id)
+        case .disableLaunchAtLogin:
+            LoginItem.shared.turnOff()
         case .editSettings:
             settingsUnlockedUntil = Date().addingTimeInterval(Self.settingsSessionLength)
             settingsTimer?.invalidate()
