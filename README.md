@@ -39,10 +39,11 @@ Each new unsigned build counts as a new app to macOS: after updating, remove Cah
 
 Version 0.1.1, milestone 0.1 ("stabilise") in progress. Implemented so far:
 
-- **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. 41 engine tests, including a randomized invariant run over 10 000 event sequences (SECURITY-STATES I-1 to I-4 and I-6, plus "every lock change is recorded") and a byte-for-byte replay of a recorded session.
+- **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. The engine tests include a randomized invariant run over 10 000 event sequences (SECURITY-STATES I-1 to I-6, plus "every lock change is recorded") and a byte-for-byte replay of a recorded session.
 - **Hidden-app lock:** a locked app is kept hidden and only the CahVeil unlock card shows. Typing, Cmd+N and the app's menus cannot reach a hidden app.
 - **Fail closed:** locking no longer depends on finding a window.
 - **Lifecycle:** launch, activation, startup scan of running apps, termination, and "quit but still running" (Messages, Mail).
+- **Relock when you leave** (0.2, F-09.1 to F-09.3): every unlocked app locks when the Mac sleeps, locks its screen, starts the screen saver or switches user, and after 5 minutes without keyboard, mouse or trackpad use (Settings: 1 to 30 minutes, or Never). Watching a video or being on a call without touching the Mac counts as idle: the app is hidden, not quit. A pause is not ended by any of these.
 - **Authenticated quit, pause (15 min / 1 h / until login) and delist**, one persisted protection flag, and a 5-minute unlocked settings session.
 - **Safety net:** emergency key ⌃⌥⇧⌘U removes the lock screen without unlocking; Finder, System Settings, Terminal, Activity Monitor and others can never be locked; the lock card collapses after 60 s.
 - Security events go to the unified log (subsystem `com.cahveil.app`) and, from 0.2, to the **Security Events store** (`~/Library/Application Support/CahVeil/events.sqlite`, F-11): written off the lock path, allow-listed details only, kept 90 days and at most 10 000 events, with erase-all. There is no screen for it yet (history screen is 0.3).
@@ -55,7 +56,7 @@ Developer aid: Debug builds append every engine event and command to the file na
 
 1. CahVeil is a privacy layer running as your user, not OS-enforced access control. Anyone who can run commands as you, an administrator, or someone with your Mac password can get past it.
 2. Notification banners from protected apps still show their content (see F-14 in the specs).
-3. Nothing re-locks on idle, sleep or screen lock yet, and there is no launch at login or recovery after a kill. These are milestones 0.2 and 0.3.
+3. There is no launch at login or recovery after a kill yet. These are milestones 0.2 and 0.3.
 4. Authentication uses macOS `deviceOwnerAuthentication`: Touch ID with the Mac login password as fallback. A separate CahVeil password is planned for 0.4.
 5. Builds are ad-hoc signed, not notarized.
 

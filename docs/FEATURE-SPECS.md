@@ -169,8 +169,10 @@ Ptah's example override: WhatsApp with idle 1 min and schedule "weekdays 09:00 t
 **System triggers (0.2)**
 
 - F-09.1 On `willSleep`, `screenIsLocked`, screen saver start and `sessionDidResignActive`, the engine MUST lock every unlocked app whose effective policy has "relock on sleep/lock" (all presets do), clear exceptions, and end pause if the profile says so.
+  - As built (0.2): until profiles exist, this applies to every protected app and a pause is kept. Pending Touch ID or password prompts are cancelled, the settings session closes, and an earlier authentication no longer counts for quit, pause or delist.
 - F-09.2 On wake and screen unlock, the engine MUST NOT unlock anything. Apps stay locked until the user authenticates. The Office and Strict presets also hide all protected apps on wake.
 - F-09.3 `IdleMonitor` polls `CGEventSource.secondsSinceLastEventType` every 5 s and emits `idleThresholdReached(seconds)`. The engine locks each unlocked app whose idle timeout has passed.
+  - As built (0.2): one timeout for all apps, 1 to 30 min or never, default 5 min (Home). The engine already takes a timeout per app. Idle time counts from the last input or the app's unlock, whichever is later. The poll runs only while something is unlocked.
 
 **Per-app relock rules (0.2)**
 

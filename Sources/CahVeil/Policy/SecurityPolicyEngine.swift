@@ -31,6 +31,8 @@ struct PolicyState: Equatable, Sendable {
     var curtainApp: String?
     var pendingPrivileged: [UUID: PrivilegedAction] = [:]
     var lastTrustedAuthAt: Date?
+    /// When apps were last locked because the Mac was left (sleep, screen lock, idle).
+    var lastUnattendedLockAt: Date?
     var degraded: DegradedReason?
 }
 
@@ -41,6 +43,12 @@ struct PolicyState: Equatable, Sendable {
 struct SecurityPolicyEngine {
     static let privilegedAuthFreshness: TimeInterval = 30
     static let lockCardTimeout: TimeInterval = 60
+    /// Hiding the front app makes macOS activate the next one, which may be another app
+    /// that was locked in the same step. For this long after an unattended lock, such an
+    /// activation only hides the app again: no card and no Touch ID prompt for someone who
+    /// is not there. Shorter than the runtime's first "is it still visible" check that can
+    /// bring up the card (0.5 s), so an app macOS refuses to hide is still covered.
+    static let unattendedLockSettle: TimeInterval = 0.4
 
     private(set) var state: PolicyState
     private let makeID: () -> UUID
@@ -134,6 +142,10 @@ struct SecurityPolicyEngine {
                 out.append(.record(.init(.lockCardTimedOut, id)))
                 collapseCurtain(&out)
             }
+        case .macLocked(let trigger):
+            macLocked(trigger, now, &out)
+        case .idleReached(let seconds):
+            idleReached(seconds, now, &out)
         case .shieldFailed(let id):
             state.degraded = .shieldUnavailable
             out.append(.setDegraded(.shieldUnavailable))
@@ -198,6 +210,10 @@ struct SecurityPolicyEngine {
                 // Coming back to the app after a cancelled or failed attempt: start Touch ID
                 // again straight away, so a touch works without clicking the card first.
                 beginAuthentication(for: ref, now, &out)
+            } else if let lockedAt = state.lastUnattendedLockAt, now >= lockedAt,
+                      now.timeIntervalSince(lockedAt) < Self.unattendedLockSettle {
+                out.append(.hideApp(ref))
+                out.append(.record(.init(.lockReasserted, id, ["reason": "unattended"])))
             } else {
                 if let other = state.curtainApp { abandonCurtain(of: other, &out) }
                 out.append(.hideApp(ref))
@@ -216,6 +232,55 @@ struct SecurityPolicyEngine {
         state.apps[id]?.lock = .locked
         out.append(.hideApp(app.ref))
         out.append(.record(.init(.relockOnSwitch, id)))
+    }
+
+    /// F-09.1: the Mac is unattended, so nothing that was proven before still counts.
+    /// Every unlocked app locks, any prompt on screen is cancelled (a late success is then
+    /// ignored), and the next privileged action needs a new Touch ID or password.
+    /// A pause is left alone: it was authorised, is time-boxed, and resuming locks everything.
+    private mutating func macLocked(_ trigger: MacLockTrigger, _ now: Date, _ out: inout [PolicyCommand]) {
+        if let id = state.curtainApp {
+            out.append(.record(.init(.lockAbandoned, id, ["reason": trigger.rawValue])))
+            collapseCurtain(&out)
+        }
+        for (requestID, action) in state.pendingPrivileged.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            out.append(.cancelAuthentication(requestID: requestID))
+            out.append(.record(.init(.privilegedActionDenied, nil, ["action": action.logName, "reason": trigger.rawValue])))
+        }
+        state.pendingPrivileged = [:]
+        state.lastTrustedAuthAt = nil
+        out.append(.endSettingsSession)
+        guard !isPaused else { return }
+        let type: SecurityEventType = trigger == .sleep ? .relockOnSleep : .relockOnScreenLock
+        relockUnlocked(as: type, reason: trigger.rawValue, now, &out) { _, _ in true }
+    }
+
+    /// F-09.3: locks each unlocked app whose own idle timeout has passed.
+    private mutating func idleReached(_ seconds: TimeInterval, _ now: Date, _ out: inout [PolicyCommand]) {
+        if let shortest = state.policies.values.compactMap(\.idleTimeout).min(), seconds >= shortest {
+            out.append(.endSettingsSession)
+        }
+        guard !isPaused else { return }
+        let policies = state.policies
+        relockUnlocked(as: .relockOnIdle, reason: "idle", now, &out) { id, unlockedAt in
+            guard let timeout = policies[id]?.idleTimeout else { return false }
+            // A finger on Touch ID is not keyboard or mouse input, so the idle time can
+            // still be running from before the unlock. The unlock itself is activity.
+            return min(seconds, now.timeIntervalSince(unlockedAt)) >= timeout
+        }
+    }
+
+    private mutating func relockUnlocked(as type: SecurityEventType, reason: String, _ now: Date,
+                                         _ out: inout [PolicyCommand],
+                                         where shouldLock: (String, Date) -> Bool) {
+        for id in state.apps.keys.sorted() {
+            guard let app = state.apps[id], case .unlocked(let unlockedAt) = app.lock,
+                  shouldLock(id, unlockedAt) else { continue }
+            state.apps[id]?.lock = .locked
+            state.lastUnattendedLockAt = now
+            out.append(.hideApp(app.ref))
+            out.append(.record(.init(type, id, ["reason": reason])))
+        }
     }
 
     private mutating func authCompleted(_ requestID: UUID, _ outcome: AuthOutcome, _ now: Date, _ out: inout [PolicyCommand]) {

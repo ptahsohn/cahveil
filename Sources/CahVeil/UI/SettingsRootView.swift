@@ -14,7 +14,18 @@ struct SettingsRootView: View {
             lockBanner
             InputGuardStatusRow()
             Divider()
-            Text("Protected applications").font(.headline)
+            HStack {
+                Text("Protected applications").font(.headline)
+                Spacer()
+                Picker("Lock when idle for", selection: Binding(
+                    get: { store.idleTimeout },
+                    set: { store.setIdleTimeout($0) })) {
+                    ForEach(IdleTimeout.allCases) { timeout in Text(timeout.title).tag(timeout) }
+                }
+                .fixedSize()
+                .disabled(!unlocked)
+                .help("Unlocked apps lock again when nobody has used the keyboard, mouse or trackpad for this long")
+            }
             appList
             HStack {
                 Button("Refresh running apps") { refreshApps() }
@@ -124,6 +135,7 @@ struct SettingsRootView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("How locking works", systemImage: "info.circle").font(.subheadline.weight(.semibold))
             Text("A locked app stays hidden and only the CahVeil card shows until you unlock it with Touch ID or your Mac password. With the keyboard guard on, typing and clicks never reach a locked app.")
+            Text("Unlocked apps also lock when the Mac sleeps, locks its screen, starts the screen saver or switches user.")
             Text("Emergency: Control-Option-Shift-Command-U removes the lock screen. Your apps stay hidden and locked.")
             Text("Quitting, pausing and delisting all require authentication. Finder, System Settings, Terminal and Activity Monitor can never be locked.")
             HStack {

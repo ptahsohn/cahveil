@@ -25,6 +25,8 @@ final class PolicyRuntime: ObservableObject {
     private let store: ProtectionStore
     private let auth = AuthenticationService()
     private let shield = PrivacyShieldService()
+    private let macLockMonitor = MacLockMonitor()
+    private let idleMonitor = IdleMonitor()
     private var subscriptions = Set<AnyCancellable>()
     private var timers: [TimerID: Timer] = [:]
     private var settingsTimer: Timer?
@@ -98,8 +100,12 @@ final class PolicyRuntime: ObservableObject {
         }
 
         observeWorkspace()
-        store.$applications
-            .dropFirst()
+        macLockMonitor.onLock = { [weak self] trigger in self?.send(.macLocked(trigger)) }
+        macLockMonitor.start()
+        idleMonitor.onPoll = { [weak self] seconds in self?.send(.idleReached(seconds: seconds)) }
+        // @Published fires before the property changes; the main-queue hop reads the new value.
+        store.$applications.map { _ in () }.dropFirst()
+            .merge(with: store.$idleTimeout.map { _ in () }.dropFirst())
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.configurationDidChange() }
             .store(in: &subscriptions)
@@ -115,6 +121,7 @@ final class PolicyRuntime: ObservableObject {
     func endSettingsSession() {
         settingsUnlockedUntil = nil
         settingsTimer?.invalidate()
+        syncIdleMonitor()
     }
 
     // MARK: Event pump
@@ -137,9 +144,21 @@ final class PolicyRuntime: ObservableObject {
         syncInputGuard()
         pruneBackgroundCovers()
         syncLiveCheck()
+        syncIdleMonitor()
         // The engine is the source of truth: with no curtain, nothing may stay on screen.
         if engine.state.curtainApp == nil, shield.isPresented { shield.dismiss() }
         if engine.state.curtainApp == nil { shield.sweepOrphans() }
+    }
+
+    /// Polls idle time only while there is something it could lock.
+    private func syncIdleMonitor() {
+        let anyUnlocked = !engine.isPaused && engine.state.apps.contains { id, app in
+            guard case .unlocked = app.lock else { return false }
+            return engine.state.policies[id]?.idleTimeout != nil
+        }
+        let settingsOpen = settingsUnlockedUntil != nil
+            && engine.state.policies.values.contains { $0.idleTimeout != nil }
+        idleMonitor.setRunning(anyUnlocked || settingsOpen)
     }
 
     /// Keeps one `isTerminated` observer per tracked process and reports any tracked
@@ -352,6 +371,8 @@ final class PolicyRuntime: ObservableObject {
             auth.cancel(requestID: requestID)
         case .performPrivilegedAction(let action):
             perform(action)
+        case .endSettingsSession:
+            if settingsUnlockedUntil != nil { endSettingsSession() }
         case .scheduleTimer(let id, let date):
             schedule(id, at: date)
         case .cancelTimer(let id):

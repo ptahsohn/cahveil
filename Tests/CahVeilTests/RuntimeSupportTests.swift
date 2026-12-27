@@ -55,6 +55,40 @@ final class RuntimeSupportTests: XCTestCase {
         XCTAssertEqual(store.loadMode(now: now), .active)
     }
 
+    // F-09.3: default 5 minutes, saved choice survives relaunch, nonsense falls back to the default.
+    @MainActor
+    func testIdleTimeoutPersistence() {
+        let defaults = temporaryDefaults("idle.").defaults
+        defaults.set(Data(#"[{"bundleIdentifier":"com.apple.TextEdit","displayName":"TextEdit"}]"#.utf8), forKey: "cahveil.protectedApplications")
+        let store = ProtectionStore(defaults: defaults)
+        XCTAssertEqual(store.idleTimeout, .fiveMinutes)
+        XCTAssertEqual(store.policies.first?.idleTimeout, 300)
+
+        store.setIdleTimeout(.never)
+        XCTAssertNil(store.policies.first?.idleTimeout)
+        XCTAssertEqual(ProtectionStore(defaults: defaults).idleTimeout, .never)
+
+        defaults.set(7, forKey: "cahveil.idleTimeoutMinutes")
+        XCTAssertEqual(ProtectionStore(defaults: defaults).idleTimeout, .fiveMinutes)
+    }
+
+    /// If macOS stopped accepting the "any input" event type, idle would read 0 for ever.
+    func testAnyInputEventTypeExists() {
+        XCTAssertNotNil(CGEventType(rawValue: ~0))
+    }
+
+    @MainActor
+    func testSleepAndUserSwitchReachTheMonitor() {
+        let monitor = MacLockMonitor()
+        var seen: [MacLockTrigger] = []
+        monitor.onLock = { seen.append($0) }
+        monitor.start()
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+        workspace.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        XCTAssertEqual(seen, [.sleep, .userSwitch])
+    }
+
     func testNonLockableListCoversRecoveryTools() {
         for id in ["com.apple.finder", "com.apple.Terminal", "com.apple.ActivityMonitor", "com.apple.systempreferences", "com.cahveil.app"] {
             XCTAssertTrue(NonLockableApps.contains(id), id)
