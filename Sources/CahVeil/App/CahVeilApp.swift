@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 @main
 struct CahVeilApp: App {
@@ -15,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private let popover = NSPopover()
+    private let updateDot = UpdateDotView()
+    private var updateSubscription: AnyCancellable?
 
     @objc private func statusItemClicked() {
         guard let button = statusItem.button else { return }
@@ -71,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.terminate(nil)
         }
         runtime.start()
+        startUpdates() // before the welcome window records that it was shown
         showWelcomeIfFirstLaunch()
         #if DEBUG
         // Development aid for screenshots: CVL_OPEN_PANEL=1 opens the menu bar panel at launch.
@@ -154,6 +158,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !isRunningTests else { return false }
         openSettings()
         return false
+    }
+
+    /// What's New after an update, the daily look for a release, and the dot on the shield.
+    private func startUpdates() {
+        guard !BuildFlags.isSmokeTest else { return } // no extra window or network in the smoke test
+        let existing = UserDefaults.standard.bool(forKey: WelcomeWindowController.shownKey) || !store.applications.isEmpty
+        WhatsNewWindowController.shared.showIfUpdated(isExistingUser: existing) { [weak self] in
+            self?.runtime.isLockCardUp ?? false
+        }
+        if let button = statusItem.button {
+            updateDot.setFrameOrigin(NSPoint(x: button.bounds.maxX - 9,
+                                             y: button.isFlipped ? 3 : button.bounds.maxY - 10))
+            updateDot.autoresizingMask = [.minXMargin]
+            updateDot.isHidden = true
+            button.addSubview(updateDot)
+        }
+        let updates = UpdateChecker.shared
+        updateSubscription = updates.$available.combineLatest(updates.$automatic)
+            .sink { [weak self] release, automatic in
+                // With automatic updates off, a manual check shows its answer but no dot.
+                let show = automatic && release != nil
+                self?.updateDot.isHidden = !show
+                self?.statusItem.button?.toolTip = show ? "CahVeil — update available" : "CahVeil — Application Privacy"
+            }
+        updates.start()
     }
 
     private func showWelcomeIfFirstLaunch() {

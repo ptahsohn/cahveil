@@ -14,9 +14,14 @@ enum BuildFlags {
     /// The smoke test protects TextEdit through a launch argument
     /// (`-cahveil.protectedApplications`), so real settings are never touched.
     static let allowsLaunchOverrides = true
+    /// The smoke test is the only thing that passes the protected apps as a launch argument.
+    static var isSmokeTest: Bool {
+        UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["cahveil.protectedApplications"] != nil
+    }
     #else
     static let isHostingUnitTests = false
     /// In Release a launch argument cannot replace the saved protected-app list or set a pause.
     static let allowsLaunchOverrides = false
+    static let isSmokeTest = false
     #endif
 }

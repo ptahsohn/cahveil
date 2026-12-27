@@ -56,6 +56,8 @@ final class PolicyRuntime: ObservableObject {
         mode = restored
     }
 
+    var isLockCardUp: Bool { engine.state.curtainApp != nil }
+
     var isSettingsUnlocked: Bool {
         guard let until = settingsUnlockedUntil else { return false }
         return until > Date()

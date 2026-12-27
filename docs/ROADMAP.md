@@ -36,6 +36,7 @@ D7 is a small change to Ptah's order (the log moved from 0.4 to 0.2). Reason: th
 | P1 | Tamper resistance and recovery agent | F-10 | 0.3 |
 | P1 | Schedules | F-08 | 0.3 |
 | P2 | Launch at login | F-10 | 0.2 |
+| P2 | Updates and What's New | F-19 | 0.2 |
 | P2 | Security activity log | F-11 | 0.2 (store) / 0.3 (screen) |
 | P2 | Intruder snapshot | F-12 | 0.4 |
 | P2 | CahVeil password and recovery | F-04 | 0.4 |
@@ -70,6 +71,7 @@ Goal: CahVeil keeps protecting when nobody is watching it.
 - **F-09** Relock on sleep, wake, screen lock, screen saver, fast user switching and idle timeout. Per-app relock rules: immediately on switch, after a grace period, whenever the Mac locks, and re-authenticate after an interval.
 - **F-10 (part)** Launch at login through `SMAppService`, restore the protected-app list and re-lock everything that is running at startup.
 - **F-11 (store)** Security Events store: data model, write path, bounded retention, erase-all. No message content ever.
+- **F-19** Updates: part A finds and announces a release and shows What's New; part B installs it in the app.
 - Settings storage moves from UserDefaults to a versioned file with migration from 0.1 data ([DATA-MODELS §6](DATA-MODELS.md#6-persistence-and-migration)).
 
 ### 0.3 · Control and recovery

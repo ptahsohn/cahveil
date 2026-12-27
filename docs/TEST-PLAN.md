@@ -159,6 +159,8 @@ Set-up: WhatsApp (or TextEdit with a sample document as a stand-in) protected an
 | B-24 | First launch on a fresh standard (non-admin) account | Within 5 s CahVeil is visibly running: the welcome window shows and names the menu-bar shield. Opening CahVeil again opens Settings |
 | B-25 | Double-click CahVeil inside the mounted DMG (admin, then standard account; with an older copy installed; with CahVeil already running) | Offers to install; installs to /Applications (admin) or ~/Applications (standard), old copy to the Bin; opens the installed copy. If CahVeil is running it says to quit it from the menu first and never force-quits it |
 | B-26 | Settings › Reset CahVeil… | Always asks for Touch ID or password, even right after an unlock; then CahVeil restarts with no protected apps, no history, permissions reset, and the welcome window |
+| B-29 | Updates: run a build older than the latest release; then switch Automatic updates off and relaunch | On: a dot on the shield and a row in the panel within about 15 s; Download opens the DMG in the browser. Off: the dot and row go at once and do not come back, and Check Now still finds the release |
+| B-30 | Install a newer version over an older one with a protected app in front | The lock card comes first. What's New shows only after it is gone, once, with both versions, and lists the keyboard guard if macOS dropped the permission. It does not show again on relaunch |
 
 ### Automated smoke run
 

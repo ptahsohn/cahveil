@@ -239,4 +239,4 @@ Tests/CahVeilTests/
 - Privacy appearance per app: Card only (default) or Blackout. The locked app is always hidden; only the CahVeil card shows.
 - Quit confirmation offers to hide selected apps. With F-18 it can optionally terminate them instead. Hiding is not a security boundary after CahVeil exits; the recovery agent is the answer to "what if it exits".
 - Biometric data never leaves LocalAuthentication. CahVeil never reads fingerprints.
-- All data stays on the Mac. No network calls except optional update checks in a later release.
+- All data stays on the Mac. The only network call is the update check (F-19), which can be switched off.
