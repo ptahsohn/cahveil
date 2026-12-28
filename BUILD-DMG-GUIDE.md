@@ -46,6 +46,8 @@ Or specify a version:
 ./scripts/build-dmg.sh 0.2.0
 ```
 
+For a release, raise both `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml` first: the script takes the version from its argument, but the build number only from `project.yml`. The published 0.2.0 is build 3, so the next release is build 4 or higher.
+
 The script regenerates the Xcode project, builds a Release `.app`, and lays out the styled DMG window (light background with a glow, one centred icon, "Double-click CahVeil to open") with [dmgbuild](https://github.com/dmgbuild/dmgbuild), creating `dist/CahVeil-0.2.0.dmg` (ad-hoc signed). dmgbuild is pinned in `scripts/dmg-requirements.txt` and installed on first use into a project-local virtual environment, `.venv-dmg/` (git-ignored); it needs Python 3 and a network connection the first time. The window art comes from `scripts/make-dmg-background.swift` → `Resources/dmg/background.png` and `background@2x.png`; the layout is `scripts/dmg-settings.py`. The script uses /Applications/Xcode.app automatically if xcode-select points at the Command Line Tools.
 
 ## 4. Install and launch

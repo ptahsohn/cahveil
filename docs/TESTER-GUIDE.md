@@ -2,7 +2,7 @@
 
 Thanks for testing CahVeil. It locks the Mac apps you choose (WhatsApp, Messages, Notes…) behind Touch ID or your Mac password. This is a test build: it is not notarized by Apple, so macOS warns you the first time. That is expected.
 
-**You need:** a Mac with macOS 13 or later (Touch ID optional), and about 5 minutes.
+**You need:** a Mac with Apple silicon (M1 or later; not Intel) and macOS 13 or later (Touch ID optional), and about 5 minutes.
 
 ## Install
 
