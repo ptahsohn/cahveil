@@ -127,6 +127,8 @@ enum PolicyEvent: Equatable, Sendable {
     /// Nobody has touched the keyboard, mouse or trackpad for this long.
     case idleReached(seconds: TimeInterval)
     case shieldFailed(bundleIdentifier: String)
+    /// The lock card was drawn.
+    case shieldPresented(bundleIdentifier: String)
 }
 
 enum SecurityEventType: String, Sendable {

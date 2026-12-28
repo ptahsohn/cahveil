@@ -28,15 +28,16 @@ struct BackgroundExposure: Equatable {
     ///   - isCurtainApp: the lock card is up for this app; the card's own cover handles it.
     ///   - onScreen: the app is not hidden or still has windows on screen.
     ///   - coverUp: a background cover is showing for this app.
+    ///   - hideInProgress: CahVeil asked for the hide less than 0.5 s ago (HideGrace).
     mutating func tick(_ bundleIdentifier: String, locked: Bool, isCurtainApp: Bool,
-                       onScreen: Bool, coverUp: Bool) -> Action {
+                       onScreen: Bool, coverUp: Bool, hideInProgress: Bool = false) -> Action {
         guard locked, !isCurtainApp else {
             hiddenStreak[bundleIdentifier] = nil
             return coverUp ? .uncover : .none
         }
         if onScreen {
             hiddenStreak[bundleIdentifier] = 0
-            return .rehideAndCover
+            return hideInProgress && !coverUp ? .none : .rehideAndCover
         }
         guard coverUp else {
             hiddenStreak[bundleIdentifier] = nil

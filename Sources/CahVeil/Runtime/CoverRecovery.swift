@@ -6,7 +6,8 @@ import Foundation
 ///
 /// - The app is visible again (not hidden, or a window on screen): hide it and, if the
 ///   cover is not up, cover every display. This keeps failing closed after the first
-///   1.2 s check.
+///   1.2 s check. While a hide CahVeil just asked for is still in progress (HideGrace)
+///   an uncovered app is left to finish hiding.
 /// - The cover was added only because the app would not hide, and the app has now been
 ///   hidden with no window on screen for `settleTicks` checks in a row: take the cover
 ///   away and leave the card alone, as the user's Card only setting asks.
@@ -27,10 +28,10 @@ struct CoverRecovery: Equatable {
     private(set) var hiddenStreak = 0
 
     mutating func tick(appHidden: Bool, appHasWindowsOnScreen: Bool,
-                       coverUp: Bool, coverIsFallback: Bool) -> Action {
+                       coverUp: Bool, coverIsFallback: Bool, hideInProgress: Bool = false) -> Action {
         guard appHidden, !appHasWindowsOnScreen else {
             hiddenStreak = 0
-            return .rehideAndCover
+            return hideInProgress && !coverUp ? .none : .rehideAndCover
         }
         guard coverUp, coverIsFallback else {
             hiddenStreak = 0

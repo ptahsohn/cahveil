@@ -145,6 +145,35 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertNotEqual(engine.lockState(of: whatsapp.bundleIdentifier), .unlocked(at: t0))
     }
 
+    // T-ENG-32 / F-02.2: the degraded status ends once a lock card is drawn again.
+    func testDrawnLockCardClearsDegraded() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        _ = engine.handle(.shieldFailed(bundleIdentifier: whatsapp.bundleIdentifier), at: t0)
+        // The card closing, or time passing, proves nothing about the shield.
+        _ = engine.handle(.timerFired(.cardTimeout), at: t0.addingTimeInterval(60))
+        XCTAssertEqual(engine.state.degraded, .shieldUnavailable)
+
+        _ = engine.handle(.appActivated(whatsapp), at: t0.addingTimeInterval(61))
+        let lock = engine.lockState(of: whatsapp.bundleIdentifier)
+        XCTAssertEqual(engine.handle(.shieldPresented(bundleIdentifier: whatsapp.bundleIdentifier), at: t0.addingTimeInterval(61)), [
+            .setDegraded(nil),
+            .record(.init(.degradedCleared, whatsapp.bundleIdentifier, ["reason": "lockCardShown"])),
+        ])
+        XCTAssertNil(engine.state.degraded)
+        XCTAssertEqual(engine.lockState(of: whatsapp.bundleIdentifier), lock)
+        XCTAssertEqual(engine.state.curtainApp, whatsapp.bundleIdentifier)
+    }
+
+    // T-ENG-32: the normal case, a card drawn while nothing is degraded, changes nothing.
+    func testDrawnLockCardWithoutDegradedDoesNothing() {
+        var engine = makeEngine()
+        _ = engine.handle(.appActivated(whatsapp), at: t0)
+        let before = engine.state
+        XCTAssertEqual(engine.handle(.shieldPresented(bundleIdentifier: whatsapp.bundleIdentifier), at: t0), [])
+        XCTAssertEqual(engine.state, before)
+    }
+
     // T-ENG-07 / F-03.1: launch hides immediately, no window information needed.
     func testLaunchHidesProtectedApp() {
         var engine = makeEngine()
@@ -622,6 +651,13 @@ final class SecurityPolicyEngineTests: XCTestCase {
         XCTAssertTrue(invariantViolations(before: before, after: before, event: .appActivated(whatsapp), commands: [])
             .contains { $0.hasPrefix("I-1") })
 
+        // Degraded cleared by anything but a drawn card, and without a record.
+        var degraded = before
+        degraded.degraded = .shieldUnavailable
+        let cleared = invariantViolations(before: degraded, after: before, event: .timerFired(.cardTimeout), commands: [])
+        XCTAssertTrue(cleared.contains { $0.hasPrefix("DEGRADED") })
+        XCTAssertTrue(cleared.contains { $0.hasPrefix("REC degraded") })
+
         // An app still unlocked after the Mac locked: I-5.
         XCTAssertTrue(invariantViolations(before: after, after: after, event: .macLocked(.sleep), commands: [])
             .contains { $0.hasPrefix("I-5") })
@@ -707,7 +743,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
         let outcomes: [AuthOutcome] = [.success, .failed, .cancelled]
         let actions: [PrivilegedAction] = [.quit, .installUpdate, .pause(.minutes(15)), .pause(.untilNextLogin), .resume, .editSettings,
                                            .delist(bundleIdentifier: notes.bundleIdentifier), .disableLaunchAtLogin]
-        switch Int.random(in: 0..<18, using: &rng) {
+        switch Int.random(in: 0..<19, using: &rng) {
         case 0: return .appLaunched(app)
         case 1, 2: return .appActivated(app)
         case 3: return .appDeactivated(app)
@@ -729,6 +765,7 @@ final class SecurityPolicyEngineTests: XCTestCase {
             return .configurationChanged(all.filter { _ in Int.random(in: 0..<4, using: &rng) > 0 })
         case 14: return .macLocked(MacLockTrigger.allCases.randomElement(using: &rng)!)
         case 15: return .idleReached(seconds: Double(Int.random(in: 0...400, using: &rng)))
+        case 16: return .shieldPresented(bundleIdentifier: app.bundleIdentifier)
         default: return .appWindowsClosed(bundleIdentifier: app.bundleIdentifier)
         }
     }
@@ -806,6 +843,15 @@ final class SecurityPolicyEngineTests: XCTestCase {
         if before.mode != after.mode,
            !commands.contains(where: { if case .record(let r) = $0 { return r.type == .protectionPaused || r.type == .protectionResumed }; return false }) {
             problems.append("REC mode change unrecorded on \(event)")
+        }
+        if before.degraded != after.degraded {
+            let type: SecurityEventType = after.degraded == nil ? .degradedCleared : .degradedEntered
+            if !commands.contains(where: { if case .record(let r) = $0 { return r.type == type }; return false }) {
+                problems.append("REC degraded change unrecorded on \(event)")
+            }
+            if after.degraded == nil {
+                if case .shieldPresented = event {} else { problems.append("DEGRADED cleared by \(event)") }
+            }
         }
 
         // I-5: once the Mac locks, no app stays unlocked and no prompt stays pending.

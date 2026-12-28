@@ -44,6 +44,9 @@ final class PolicyRuntime: ObservableObject {
     private var liveCheckTimer: Timer?
     private var coverRecovery = CoverRecovery()
     private var backgroundExposure = BackgroundExposure()
+    private var hideGrace = HideGrace()
+    private var fallbackCovers = FallbackCoverLog()
+    private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
     /// When CahVeil last asked macOS to hide each app (see isEchoOfOwnHide).
     private var lastHideAt: [String: Date] = [:]
     /// The last app the user was in that is not locked, to hand focus back to.
@@ -152,6 +155,32 @@ final class PolicyRuntime: ObservableObject {
         // The engine is the source of truth: with no curtain, nothing may stay on screen.
         if engine.state.curtainApp == nil, shield.isPresented { shield.dismiss() }
         if engine.state.curtainApp == nil { shield.sweepOrphans() }
+        hideGrace.keep(only: lockedAppIDs)
+        syncFallbackCoverLog()
+    }
+
+    /// Logs the end of every fallback cover that is gone, however it went (F-11).
+    private func syncFallbackCoverLog() {
+        var card: Set<String> = []
+        if shield.isFallbackCover, let id = engine.state.curtainApp { card = [id] }
+        fallbackCovers.sync(.card, stillUp: card, state: engine.state).forEach(record)
+        fallbackCovers.sync(.background, stillUp: Set(shield.backgroundCoverIDs), state: engine.state).forEach(record)
+    }
+
+    /// CahVeil is quitting: its covers go with it.
+    func recordCoversEndedByQuit() {
+        fallbackCovers.endAll(reason: "cahveilQuit").forEach(record)
+    }
+
+    /// Fail closed: the app with the lock card is still on screen, so cover it.
+    private func coverUnderCard(_ app: NSRunningApplication, _ id: String) {
+        shield.escalateToFullCover(on: screensShowing(app))
+        if shield.isFallbackCover {
+            recordIfAny(fallbackCovers.began(.card, id))
+        } else {
+            // No card is up to cover under (shieldFailed): there is no cover to end later.
+            record(.init(.degradedEntered, id, ["reason": "hideFailed"]))
+        }
     }
 
     /// Polls idle time only while there is something it could lock.
@@ -247,25 +276,30 @@ final class PolicyRuntime: ObservableObject {
             }
             let frames = app.map { WindowInspector.windowFrames(pid: $0.processIdentifier, onScreenOnly: true) } ?? []
             let onScreen = app.map { !$0.isHidden || !frames.isEmpty } ?? false
-            let action = backgroundExposure.tick(id, locked: locked, isCurtainApp: engine.state.curtainApp == id,
-                                                 onScreen: onScreen, coverUp: shield.hasBackgroundCover(for: id))
+            if app != nil, !onScreen { hideGrace.ended(id) }
+            let isCurtainApp = engine.state.curtainApp == id
+            let action = backgroundExposure.tick(id, locked: locked, isCurtainApp: isCurtainApp,
+                                                 onScreen: onScreen, coverUp: shield.hasBackgroundCover(for: id),
+                                                 hideInProgress: hideGrace.isWaiting(id, at: Self.uptime))
             switch action {
             case .none:
                 break
             case .uncover:
                 shield.removeBackgroundCover(for: id)
-                record(.init(.degradedCleared, id, ["reason": "backgroundAppHidden"]))
+                let reason = locked && !isCurtainApp ? FallbackCoverLog.Kind.background.hiddenReason
+                    : FallbackCoverLog.endReason(for: id, .background, engine.state)
+                recordIfAny(fallbackCovers.ended(.background, id, reason: reason))
             case .rehideAndCover:
                 guard let app, let ref = tracked?.ref else { break }
                 // Hide once; macOS refuses again and again for full screen on another
                 // display, and each try can bring the app forward. The cover holds it.
                 if !shield.hasBackgroundCover(for: id) { hideLocked(app, id) }
                 let screens = NSScreen.screens.filter { screen in frames.contains { screen.frame.intersects($0) } }
-                if !screens.isEmpty, !shield.hasBackgroundCover(for: id) {
-                    record(.init(.degradedEntered, id, ["reason": "backgroundHideFailed"]))
-                }
                 // No frames this second (its display switched Space): keep the cover it has.
-                if !screens.isEmpty { shield.showBackgroundCover(for: id, appName: ref.displayName, on: screens) }
+                if !screens.isEmpty {
+                    recordIfAny(fallbackCovers.began(.background, id))
+                    shield.showBackgroundCover(for: id, appName: ref.displayName, on: screens)
+                }
                 // Without the keyboard guard, also take it out of full screen so hide() works.
                 if inputGuardStatus != .running, FullScreenControl.exitFullScreen(pid: app.processIdentifier) {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -285,21 +319,21 @@ final class PolicyRuntime: ObservableObject {
             coverRecovery.reset()
             return
         }
-        let action = coverRecovery.tick(appHidden: app.isHidden,
-                                        appHasWindowsOnScreen: WindowInspector.hasOnScreenWindows(pid: app.processIdentifier),
-                                        coverUp: shield.isFullCover, coverIsFallback: shield.isFallbackCover)
+        let hidden = app.isHidden
+        let hasWindows = WindowInspector.hasOnScreenWindows(pid: app.processIdentifier)
+        if hidden, !hasWindows { hideGrace.ended(id) }
+        let action = coverRecovery.tick(appHidden: hidden, appHasWindowsOnScreen: hasWindows,
+                                        coverUp: shield.isFullCover, coverIsFallback: shield.isFallbackCover,
+                                        hideInProgress: hideGrace.isWaiting(id, at: Self.uptime))
         switch action {
         case .none:
             break
         case .rehideAndCover:
             hideLocked(app, id)
-            if !shield.isFullCover {
-                shield.escalateToFullCover(on: screensShowing(app))
-                record(.init(.degradedEntered, id, ["reason": "hideFailed"]))
-            }
+            if !shield.isFullCover { coverUnderCard(app, id) }
         case .removeFallbackCover:
             shield.removeFallbackCover()
-            record(.init(.degradedCleared, id, ["reason": "appHidden"]))
+            recordIfAny(fallbackCovers.ended(.card, id, reason: FallbackCoverLog.Kind.card.hiddenReason))
         }
     }
 
@@ -330,27 +364,33 @@ final class PolicyRuntime: ObservableObject {
 
     /// Every tracked app that is not unlocked gets no keyboard or mouse input.
     private func syncInputGuard() {
-        let pids = engine.isPaused ? [] : Set(engine.state.apps.values.compactMap { app -> pid_t? in
+        InputGuard.shared.setLocked(Set(lockedAppIDs.compactMap { engine.state.apps[$0]?.ref.pid }))
+    }
+
+    /// Every tracked app that is not unlocked; none while paused.
+    private var lockedAppIDs: Set<String> {
+        engine.isPaused ? [] : Set(engine.state.apps.compactMap { id, app in
             if case .unlocked = app.lock { return nil }
-            return app.ref.pid
+            return id
         })
-        InputGuard.shared.setLocked(pids)
     }
 
     private func execute(_ command: PolicyCommand) {
         switch command {
         case .hideApp(let ref):
+            hideGrace.asked(ref.bundleIdentifier, at: Self.uptime)
             if let app = running(ref) { hideLocked(app, ref.bundleIdentifier) }
             verifyHidden(ref)
         case .unhideAndActivate(let ref):
+            hideGrace.ended(ref.bundleIdentifier)
             guard let app = running(ref) else { return }
             app.unhide()
             app.activate()
         case .presentCurtain(let ref, let appearance):
-            if !shield.present(appName: ref.displayName, bundleIdentifier: ref.bundleIdentifier,
-                               appearance: appearance, windowFrames: cardAnchorFrames(for: ref)) {
-                send(.shieldFailed(bundleIdentifier: ref.bundleIdentifier))
-            }
+            let drawn = shield.present(appName: ref.displayName, bundleIdentifier: ref.bundleIdentifier,
+                                       appearance: appearance, windowFrames: cardAnchorFrames(for: ref))
+            send(drawn ? .shieldPresented(bundleIdentifier: ref.bundleIdentifier)
+                       : .shieldFailed(bundleIdentifier: ref.bundleIdentifier))
         case .updateCard(let status):
             shield.update(status)
         case .dismissCurtain:
@@ -397,6 +437,10 @@ final class PolicyRuntime: ObservableObject {
             engine.state.apps[id]?.ref.displayName ?? engine.state.policies[id]?.displayName
         }
         SecurityEventLog.record(event, appDisplayName: name)
+    }
+
+    private func recordIfAny(_ event: SecurityEventRecord?) {
+        if let event { record(event) }
     }
 
     private func perform(_ action: PrivilegedAction) {
@@ -530,7 +574,10 @@ final class PolicyRuntime: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, let app = self.running(ref), self.isStillLocked(ref) else { return }
                 let visible = !app.isHidden || WindowInspector.hasOnScreenWindows(pid: app.processIdentifier)
-                guard visible else { return }
+                guard visible else {
+                    self.hideGrace.ended(ref.bundleIdentifier)
+                    return
+                }
                 if self.shield.hasBackgroundCover(for: ref.bundleIdentifier) { return } // held by its cover
                 self.hideLocked(app, ref.bundleIdentifier)
                 guard delay >= 0.5 else { return }
@@ -542,8 +589,7 @@ final class PolicyRuntime: ObservableObject {
                     self.checkBackgroundExposure()
                 }
                 if self.engine.state.curtainApp == ref.bundleIdentifier, !self.shield.isFullCover {
-                    self.shield.escalateToFullCover(on: self.screensShowing(app))
-                    self.record(.init(.degradedEntered, ref.bundleIdentifier, ["reason": "hideFailed"]))
+                    self.coverUnderCard(app, ref.bundleIdentifier)
                 }
                 if delay == 1.2, self.inputGuardStatus != .running, FullScreenControl.exitFullScreen(pid: app.processIdentifier) {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
