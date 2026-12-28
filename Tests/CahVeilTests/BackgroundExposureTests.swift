@@ -54,4 +54,12 @@ final class BackgroundExposureTests: XCTestCase {
         XCTAssertEqual(exposure.tick("net.whatsapp.WhatsApp", locked: true, isCurtainApp: false, onScreen: false, coverUp: true), .none)
         XCTAssertEqual(exposure.tick(id, locked: true, isCurtainApp: false, onScreen: false, coverUp: true), .uncover)
     }
+
+    // T-CVR-01
+    func testHideInProgressIsNotCoveredButAnExistingCoverStays() {
+        var exposure = BackgroundExposure()
+        XCTAssertEqual(exposure.tick(id, locked: true, isCurtainApp: false, onScreen: true, coverUp: false, hideInProgress: true), .none)
+        XCTAssertEqual(exposure.tick(id, locked: true, isCurtainApp: false, onScreen: true, coverUp: false, hideInProgress: false), .rehideAndCover)
+        XCTAssertEqual(exposure.tick(id, locked: true, isCurtainApp: false, onScreen: true, coverUp: true, hideInProgress: true), .rehideAndCover)
+    }
 }

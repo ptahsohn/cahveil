@@ -151,6 +151,12 @@ struct SecurityPolicyEngine {
             out.append(.setDegraded(.shieldUnavailable))
             out.append(.record(.init(.degradedEntered, id, ["reason": DegradedReason.shieldUnavailable.rawValue])))
             if let ref = state.apps[id]?.ref { out.append(.hideApp(ref)) }
+        case .shieldPresented(let id):
+            // A card on screen proves the shield works again (F-02.2). Nothing else changes.
+            guard state.degraded == .shieldUnavailable else { break }
+            state.degraded = nil
+            out.append(.setDegraded(nil))
+            out.append(.record(.init(.degradedCleared, id, ["reason": "lockCardShown"])))
         }
         return out
     }

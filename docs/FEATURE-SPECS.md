@@ -61,9 +61,12 @@ Conventions:
 **Problem (REVIEW item 2).** When `WindowGeometryService` returns nil, no shield and no card appear, and the app stays usable.
 
 - F-02.1 The lock path MUST NOT depend on finding a window. Hide plus curtain works without geometry.
-- F-02.2 If the curtain cannot be created (no screens reported, window server error), the engine MUST keep the app hidden, enter `degraded(.shieldUnavailable)`, show a menu-bar warning badge and record an event.
+- F-02.2 If the curtain cannot be created (no screens reported, window server error), the engine MUST keep the app hidden, enter `degraded(.shieldUnavailable)`, show a menu-bar warning badge and record an event. The status MUST clear, with `degradedCleared`, once a lock card is drawn again.
 - F-02.3 If configuration cannot be read or fails its integrity check, the engine MUST treat every previously protected bundle ID it can recover as protected with the **Strict** preset, and record `configIntegrityFailed`.
 - F-02.4 If a schedule, network or exception rule cannot be evaluated, it MUST evaluate to "protect".
+
+- F-02.5 The once-a-second checks (F-01.2, F-01.10) MUST wait until 0.5 s after CahVeil first asked for a hide before treating the app as refusing it. Repeated requests MUST NOT restart the wait, a cover already up is unaffected, and the 0.5 s check after each hide stays. With Card only, an app's content can therefore stay visible for up to about 0.5 s while macOS hides it.
+- F-02.6 Every fallback cover MUST be logged as one `degradedEntered` (`hideFailed` or `backgroundHideFailed`) and one `degradedCleared` when it ends, with the reason: `appHidden`, `backgroundAppHidden`, `unlocked`, `dismissed` (Not Now, timeout, emergency key, another Space or app, Mac locked), `appQuit`, `cahveilQuit`, `cardShown` (the lock card took over a background cover), `paused` or `delisted`. A crash or force quit of CahVeil leaves the last one unpaired.
 
 **Events:** `degradedEntered`, `degradedCleared`, `configIntegrityFailed`.
 

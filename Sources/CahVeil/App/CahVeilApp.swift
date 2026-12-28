@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         runtime.onUpdateAuthorised = { [weak self] in self?.installUpdate() }
         runtime.onResetAuthorised = { [weak self] in
             SettingsReset.eraseAndScheduleRestart()
+            self?.historyErased = true
             self?.quitAuthorised = true
             NSApp.terminate(nil)
         }
@@ -102,10 +103,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var quitAuthorised = false
+    /// Reset erased the event history: write nothing more to it.
+    private var historyErased = false
 
     /// Let queued security events (for example the authorised quit) reach the store.
     func applicationWillTerminate(_ notification: Notification) {
         guard !isRunningTests else { return }
+        if !historyErased { runtime.recordCoversEndedByQuit() }
         SecurityEventStore.shared.flush()
     }
 
