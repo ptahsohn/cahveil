@@ -35,7 +35,7 @@ D7 is a small change to Ptah's order (the log moved from 0.4 to 0.2). Reason: th
 | P1 | Quick Lock shortcut | F-13 | 0.3 |
 | P1 | Tamper resistance and recovery agent | F-10 | 0.3 |
 | P1 | Schedules | F-08 | 0.3 |
-| P1 | False "hide failed" entries and stuck "degraded" status | F-01, F-11 | 0.2 |
+| P1 | False "hide failed" entries and stuck "degraded" status | F-01, F-11 | 0.2 (done) |
 | P2 | Launch at login | F-10 | 0.2 |
 | P2 | Updates and What's New | F-19 | 0.2 |
 | P2 | Security activity log | F-11 | 0.2 (store) / 0.3 (screen) |
@@ -73,7 +73,7 @@ Goal: CahVeil keeps protecting when nobody is watching it.
 - **F-10 (part)** Launch at login through `SMAppService`, restore the protected-app list and re-lock everything that is running at startup.
 - **F-11 (store)** Security Events store: data model, write path, bounded retention, erase-all. No message content ever.
 - **F-19** Updates: part A finds and announces a release and shows What's New; part B installs it in the app.
-- **F-01, F-11 (fix)** False "hide failed" entries and a stuck "degraded" status. *(Backlog, requested 2026-12-27. Built 2026-12-28; hands-on check B-35 still to do.)*
+- **F-01, F-11 (fix)** False "hide failed" entries and a stuck "degraded" status. *(Backlog, requested 2026-12-27. **Done:** merged 2026-12-28 in PR 19. The hands-on check B-35 is still open and stays in the 0.2 gate.)*
   - **Found:** the once-a-second check can run before macOS has finished hiding an app, so it covers the screen and logs `degradedEntered` (`hideFailed`) for a hide still in progress. The six `hideFailed` entries seen came 37 to 272 ms after `lockShown`. One `backgroundHideFailed` came 7 ms after a relock on switch and cleared 1.9 s later. That fits the cover's normal removal, which needs two once-a-second checks with the app off screen, so step 1 below should prevent it. By the code the cover was up during that time, but the history cannot confirm it. If the card closes within about 3 s, `degradedCleared` is never logged. Separately, nothing resets the engine's `shieldUnavailable`, so the menu shows "degraded" until CahVeil restarts.
   - **Fix:**
     1. `checkCover` and `checkBackgroundExposure` wait until 0.5 s after CahVeil first asked for that hide. Repeated hide requests do not restart the wait. The 0.5 s check in `verifyHidden` stays, so an app macOS really refuses to hide is still covered.
