@@ -36,6 +36,7 @@ D7 is a small change to Ptah's order (the log moved from 0.4 to 0.2). Reason: th
 | P1 | Tamper resistance and recovery agent | F-10 | 0.3 |
 | P1 | Schedules | F-08 | 0.3 |
 | P1 | False "hide failed" entries and stuck "degraded" status | F-01, F-11 | 0.2 (done) |
+| P1 | Second protected app cannot be opened while another is unlocked | F-01, F-06 | Next release after 0.2.0 |
 | P2 | Launch at login | F-10 | 0.2 |
 | P2 | Updates and What's New | F-19 | 0.2 |
 | P2 | Security activity log | F-11 | 0.2 (store) / 0.3 (screen) |
@@ -73,7 +74,7 @@ Goal: CahVeil keeps protecting when nobody is watching it.
 - **F-10 (part)** Launch at login through `SMAppService`, restore the protected-app list and re-lock everything that is running at startup.
 - **F-11 (store)** Security Events store: data model, write path, bounded retention, erase-all. No message content ever.
 - **F-19** Updates: part A finds and announces a release and shows What's New; part B installs it in the app.
-- **F-01, F-11 (fix)** False "hide failed" entries and a stuck "degraded" status. *(Backlog, requested 2026-12-27. **Done:** merged 2026-12-28 in PR 19. The hands-on check B-35 is still open and stays in the 0.2 gate.)*
+- **F-01, F-11 (fix)** False "hide failed" entries and a stuck "degraded" status. *(Backlog, requested 2026-12-27. **Done:** merged 2026-12-28 in PR 19. B-35 was run the same day on the 0.2.0 test build: Ptah reported it as expected, and the log showed no `hideFailed` in 14 Card only openings and every `degradedEntered` cleared.)*
   - **Found:** the once-a-second check can run before macOS has finished hiding an app, so it covers the screen and logs `degradedEntered` (`hideFailed`) for a hide still in progress. The six `hideFailed` entries seen came 37 to 272 ms after `lockShown`. One `backgroundHideFailed` came 7 ms after a relock on switch and cleared 1.9 s later. That fits the cover's normal removal, which needs two once-a-second checks with the app off screen, so step 1 below should prevent it. By the code the cover was up during that time, but the history cannot confirm it. If the card closes within about 3 s, `degradedCleared` is never logged. Separately, nothing resets the engine's `shieldUnavailable`, so the menu shows "degraded" until CahVeil restarts.
   - **Fix:**
     1. `checkCover` and `checkBackgroundExposure` wait until 0.5 s after CahVeil first asked for that hide. Repeated hide requests do not restart the wait. The 0.5 s check in `verifyHidden` stays, so an app macOS really refuses to hide is still covered.
@@ -81,6 +82,11 @@ Goal: CahVeil keeps protecting when nobody is watching it.
     3. Clear the degraded status once a lock card is drawn successfully.
     4. Add tests for all three.
   - **Does not fix:** with Card only, an app's content can stay visible for up to about 0.5 s while macOS hides it. Today an early check sometimes covers it sooner by luck. Blackout covers every display at once.
+- **F-01, F-06 (fix), next release after 0.2.0** A second protected app cannot be opened while another is unlocked with "Relock when switching away" off. *(Backlog, found in Ptah's QA of the 0.2.0 test build, 2026-12-28. Not started.)*
+  - **Found:** with TextEdit unlocked in full screen on an AirPlay display, clicking WhatsApp in the Dock never showed its lock card. The log has about 28 pairs of `lockShown` and `lockAbandoned` (`otherAppSelected`), 9 to 36 ms apart, between 12:01:34 and 12:02:26 local time. It fails safe: WhatsApp stays locked. The same code is in 0.1.2, so it is not new in 0.2.
+  - **Likely cause** (read from the code, not reproduced): hiding WhatsApp makes macOS bring TextEdit forward again, and the engine's `activated()` takes any activation of an unlocked app as the user choosing it, so it closes WhatsApp's card. `isEchoOfOwnHide` covers only locked apps.
+  - **Suggested fix:** for a short settle time after a card is shown, an unlocked app coming forward does not close it, unless the user chose that app. The card's app stays hidden and locked either way.
+  - **Tests:** a new engine test for the settle time, and `testActivatingUnlockedAppWhileAnotherIsCurtainedRecordsAbandon` changed to activate the unlocked app after it (today it expects the abandon at the same instant). By hand: repeat the case above on one display and on two.
 - Settings storage moves from UserDefaults to a versioned file with migration from 0.1 data ([DATA-MODELS §6](DATA-MODELS.md#6-persistence-and-migration)).
 
 ### 0.3 · Control and recovery
