@@ -11,8 +11,8 @@ settings:
     PRODUCT_NAME: CahVeil
     PRODUCT_BUNDLE_IDENTIFIER: com.cahveil.app
     GENERATE_INFOPLIST_FILE: YES
-    MARKETING_VERSION: 0.1.2
-    CURRENT_PROJECT_VERSION: 3
+    MARKETING_VERSION: 0.2.0
+    CURRENT_PROJECT_VERSION: 4
     INFOPLIST_KEY_LSUIElement: YES
     INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright © 2026 CahVeil contributors"
 targets:

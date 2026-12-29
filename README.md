@@ -2,9 +2,11 @@
 
 A macOS menu-bar app that locks the apps you choose. A locked app stays hidden, and only the CahVeil card shows, until you unlock it with Touch ID or your Mac password. Inspired by [MakLock](https://github.com/dutkiewiczmaciej/MakLock).
 
-## Install (0.1.2)
+## Install (0.2.0)
 
-1. Download `CahVeil-0.1.2.dmg` from [Releases](https://github.com/ptahsohn/cahveil/releases), open it, and double-click CahVeil. It offers to install itself into Applications (into `~/Applications` for a standard user, which needs no admin password) and opens the installed copy. You can also drag it from the DMG window into Applications in Finder.
+Requires a Mac with Apple silicon (M1 or later) and macOS 13 or later. It does not run on Intel Macs.
+
+1. Download `CahVeil-0.2.0.dmg` from [Releases](https://github.com/ptahsohn/cahveil/releases), open it, and double-click CahVeil. It offers to install itself into Applications (into `~/Applications` for a standard user, which needs no admin password) and opens the installed copy. You can also drag it from the DMG window into Applications in Finder.
 2. The build is ad-hoc signed and **not notarized**, so macOS blocks the first launch. Open it once with right-click > Open, or allow it under System Settings > Privacy & Security.
 3. For full-screen protection, give CahVeil the control permission: on macOS 27.3 and later, Privacy & Security > **System & App Protection Override** > add CahVeil > **Choose Apps** > add each app you protect, set to **Always**. Avoid the full override. On earlier macOS, turn CahVeil on under Accessibility.
 4. A welcome window explains the rest. CahVeil has no Dock icon: it lives in the menu bar as a shield. Click it, choose Add, and pick an open app to protect. Opening CahVeil again while it runs opens Settings.
@@ -37,7 +39,7 @@ Each new unsigned build counts as a new app to macOS: after updating, remove Cah
 
 ## Current implementation status
 
-Version 0.1.2, milestone 0.1 ("stabilise") in progress. Implemented so far:
+Version 0.2.0, milestone 0.2 in progress. Implemented so far:
 
 - **Security Policy Engine** (`Sources/CahVeil/Policy`): a pure, deterministic state machine that makes every lock decision. The engine tests include a randomized invariant run over 10 000 event sequences (SECURITY-STATES I-1 to I-6, plus "every lock change is recorded") and a byte-for-byte replay of a recorded session.
 - **Hidden-app lock:** a locked app is kept hidden and only the CahVeil unlock card shows. Typing, Cmd+N and the app's menus cannot reach a hidden app.
@@ -49,7 +51,7 @@ Version 0.1.2, milestone 0.1 ("stabilise") in progress. Implemented so far:
 - **Safety net:** emergency key ⌃⌥⇧⌘U removes the lock screen without unlocking; Finder, System Settings, Terminal, Activity Monitor and others can never be locked; the lock card collapses after 60 s.
 - Security events go to the unified log (subsystem `com.cahveil.app`) and, from 0.2, to the **Security Events store** (`~/Library/Application Support/CahVeil/events.sqlite`, F-11): written off the lock path, allow-listed details only, kept 90 days and at most 10 000 events, with erase-all. There is no screen for it yet (history screen is 0.3).
 
-Still to verify before the 0.1 gate: the manual bypass suite B-01 to B-15 in [docs/TEST-PLAN.md](docs/TEST-PLAN.md#5-adversarial-bypass-suite) on one and two displays.
+The manual bypass suite B-01 to B-15 passed on one and two displays on 0.1 ([results](docs/test-runs/2026-12-21-0.1-bypass-run.md)). Not yet tested by hand on 0.2.0: B-24 (first launch on a new standard account), B-26 (Reset) and B-34 (a restart that stops halfway), all in [docs/TEST-PLAN.md](docs/TEST-PLAN.md#5-adversarial-bypass-suite).
 
 Developer aid: Debug builds append every engine event and command to the file named by the `CVL_TRACE_FILE` environment variable. Development switches (this trace, `CVL_OPEN_PANEL`, the unit-test host check and launch-argument overrides of saved settings) exist only in Debug builds; CI builds Release on every pull request and fails if any of them survive (`scripts/check-release-build.sh`).
 
@@ -60,6 +62,7 @@ Developer aid: Debug builds append every engine event and command to the file na
 3. CahVeil opens at login, but macOS starts login items and reopens your windows in no fixed order. A protected app can be on screen for a moment before CahVeil is up and locks it. Log out, restart and shut down close CahVeil without Touch ID; cancelling in an app's save dialog leaves CahVeil running. If the restart stops later, after CahVeil has quit, it opens again after about 5 seconds, and protected apps can be opened during that gap. There is no recovery after a kill yet (0.3).
 4. Authentication uses macOS `deviceOwnerAuthentication`: Touch ID with the Mac login password as fallback. A separate CahVeil password is planned for 0.4.
 5. Builds are ad-hoc signed, not notarized.
+6. With "Relock when switching away" off, a second protected app may not open while another one is unlocked. It stays locked. Leave that setting on (the default) to avoid this.
 
 ## Build
 
